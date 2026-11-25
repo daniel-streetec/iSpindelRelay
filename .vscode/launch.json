@@ -1,0 +1,35 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "iSpindel Relay (uvicorn)",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "uvicorn",
+      "args": ["app.main:create_app", "--factory", "--host", "0.0.0.0", "--port", "8080"],
+      "envFile": "${workspaceFolder}/.env",
+      "justMyCode": true
+    },
+    {
+      "name": "Fake iSpindel (alle 5 s, 10 % Ausfall)",
+      "type": "debugpy",
+      "request": "launch",
+      "program": "${workspaceFolder}/scripts/fake_ispindel.py",
+      "args": ["--interval", "5", "--drop", "0.1"],
+      "console": "integratedTerminal"
+    },
+    {
+      "name": "Tests",
+      "type": "debugpy",
+      "request": "launch",
+      "module": "pytest",
+      "args": ["-q"]
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Relay + Fake iSpindel",
+      "configurations": ["iSpindel Relay (uvicorn)", "Fake iSpindel (alle 5 s, 10 % Ausfall)"]
+    }
+  ]
+}

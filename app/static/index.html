@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>iSpindel Relay</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 12a8 8 0 0 1 12 0' fill='none' stroke='%232a78d6' stroke-width='2'/><path d='M5 13a4.5 4.5 0 0 1 6 0' fill='none' stroke='%232a78d6' stroke-width='2'/></svg>">
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f4f2;
+  --surface: #fcfcfb;
+  --border: #e2e1dc;
+  --grid: #ebeae6;
+  --text: #0b0b0b;
+  --text-2: #52514e;
+  --text-3: #7a7974;
+  --series: #2a78d6;
+  --gap: rgba(208, 59, 59, 0.10);
+  --good: #0ca30c;
+  --warning: #fab219;
+  --serious: #ec835a;
+  --critical: #d03b3b;
+  --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #111110;
+    --surface: #1a1a19;
+    --border: #2e2e2c;
+    --grid: #262624;
+    --text: #f0efec;
+    --text-2: #c3c2b7;
+    --text-3: #8f8e86;
+    --series: #3987e5;
+    --gap: rgba(230, 103, 103, 0.14);
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #111110;
+  --surface: #1a1a19;
+  --border: #2e2e2c;
+  --grid: #262624;
+  --text: #f0efec;
+  --text-2: #c3c2b7;
+  --text-3: #8f8e86;
+  --series: #3987e5;
+  --gap: rgba(230, 103, 103, 0.14);
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+main { max-width: 1200px; margin: 0 auto; padding: 20px 16px 48px; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-bottom: 16px; }
+h1 { font-size: 20px; margin: 0; font-weight: 650; }
+h2 { font-size: 15px; margin: 0; font-weight: 600; }
+.live { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
+.live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
+.live.on .dot { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent); }
+.spacer { flex: 1; }
+.controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+select, button, .btn {
+  font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; cursor: pointer;
+  text-decoration: none;
+}
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { border: 0; border-radius: 0; border-right: 1px solid var(--border); }
+.seg button:last-child { border-right: 0; }
+.seg button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
+
+.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.tile, .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+.tile { padding: 12px 14px; min-width: 0; }
+.tile .label { color: var(--text-2); font-size: 12px; text-transform: uppercase; letter-spacing: .04em; }
+.tile .value { font-size: 28px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; white-space: nowrap; }
+.tile .value small { font-size: 14px; font-weight: 500; color: var(--text-2); }
+.tile .sub { color: var(--text-2); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; }
+
+.status { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--text); white-space: nowrap; }
+.status svg { flex: none; }
+.gf-ctl { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--text-2); }
+.gf-ctl label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+.gf-ctl input[type=number] { width: 72px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
+.switch input { appearance: none; width: 30px; height: 18px; margin: 0; border-radius: 9px; background: var(--border); position: relative; cursor: pointer; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); transition: left .15s; }
+.switch input:checked { background: var(--good); }
+.switch input:checked::after { left: 14px; }
+
+.card { padding: 14px; margin-bottom: 16px; }
+.card-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 8px; }
+.card-head .hint { color: var(--text-3); font-size: 12px; }
+.chart-wrap { position: relative; }
+#chart { display: block; width: 100%; height: 320px; touch-action: none; }
+#chart text { fill: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
+.empty { color: var(--text-3); padding: 40px 0; text-align: center; }
+.tooltip {
+  position: absolute; pointer-events: none; background: var(--surface); color: var(--text);
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
+  box-shadow: 0 4px 14px rgba(0,0,0,.12); white-space: nowrap; display: none; z-index: 2;
+}
+.tooltip b { font-variant-numeric: tabular-nums; }
+.tooltip .t { color: var(--text-2); margin-bottom: 3px; }
+.legend { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--text-2); font-size: 12px; margin-top: 6px; }
+.legend span { display: inline-flex; align-items: center; gap: 5px; }
+.legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
+
+.table-wrap { overflow-x: auto; }
+table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
+th { color: var(--text-2); font-weight: 600; font-size: 12px; }
+td.num, th.num { text-align: right; }
+tr.row { cursor: pointer; }
+tr.row:hover td { background: color-mix(in srgb, var(--series) 6%, transparent); }
+tr.detail td { white-space: normal; background: var(--bg); }
+pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word-break: break-all; }
+.detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+.muted { color: var(--text-3); }
+.flash td { animation: flash 2s ease-out; }
+@keyframes flash { from { background: color-mix(in srgb, var(--series) 22%, transparent); } }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>iSpindel Relay</h1>
+    <span class="live" id="live"><span class="dot"></span><span id="liveText">verbinde…</span></span>
+    <span class="spacer"></span>
+    <div class="controls">
+      <select id="device" aria-label="Gerät"></select>
+      <div class="seg" id="range" role="group" aria-label="Zeitraum">
+        <button data-h="6">6 h</button>
+        <button data-h="24">24 h</button>
+        <button data-h="168">7 T</button>
+        <button data-h="720">30 T</button>
+        <button data-h="0">Alles</button>
+      </div>
+      <a class="btn" id="csv" href="/api/readings.csv">CSV</a>
+    </div>
+  </header>
+
+  <section class="tiles">
+    <div class="tile">
+      <div class="label">RSSI aktuell</div>
+      <div class="value" id="tRssi">–</div>
+      <div class="sub" id="tRssiQ">&nbsp;</div>
+    </div>
+    <div class="tile">
+      <div class="label">Letzter Empfang</div>
+      <div class="value" id="tLast">–</div>
+      <div class="sub" id="tLastSub">&nbsp;</div>
+    </div>
+    <div class="tile">
+      <div class="label">RSSI im Zeitraum</div>
+      <div class="value" id="tRange">–</div>
+      <div class="sub" id="tRangeSub">min / Ø / max</div>
+    </div>
+    <div class="tile">
+      <div class="label">Empfangsquote</div>
+      <div class="value" id="tLoss">–</div>
+      <div class="sub" id="tLossSub">&nbsp;</div>
+    </div>
+    <div class="tile">
+      <div class="label">Grainfather</div>
+      <div class="value" id="tFwd" style="font-size:20px">–</div>
+      <div class="sub" id="tFwdSub">&nbsp;</div>
+      <div class="gf-ctl" id="gfCtl" hidden>
+        <label class="switch"><input type="checkbox" id="gfOn"> Senden</label>
+        <label>max. alle <input type="number" id="gfInt" min="0" max="86400" step="1"> s</label>
+      </div>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2 id="chartTitle">RSSI (dBm)</h2>
+      <div class="seg" id="metric" role="group" aria-label="Messgröße">
+        <button data-m="rssi">RSSI</button>
+        <button data-m="gravity">Gravity</button>
+        <button data-m="temperature">Temperatur</button>
+        <button data-m="angle">Winkel</button>
+        <button data-m="battery">Batterie</button>
+      </div>
+      <span class="hint">Lücken = ausgebliebene Sendungen (Intervall × 1,5 überschritten)</span>
+    </div>
+    <div class="chart-wrap" id="chartWrap">
+      <svg id="chart" role="img" aria-labelledby="chartTitle"></svg>
+      <div class="tooltip" id="tip"></div>
+    </div>
+    <div class="legend" id="legend"></div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Empfangene Daten</h2>
+      <span class="hint">Zeile anklicken für Rohdaten und Grainfather-Antwort</span>
+    </div>
+    <div class="table-wrap">
+      <table>
+        <thead><tr>
+          <th>Zeit</th><th>Gerät</th><th class="num">RSSI</th><th class="num">Winkel</th>
+          <th class="num">Gravity</th><th class="num">Temp.</th><th class="num">Batterie</th>
+          <th class="num">Intervall</th><th>Grainfather</th>
+        </tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="noRows" hidden>Noch keine Daten im Zeitraum.</div>
+  </section>
+</main>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const TABLE_LIMIT = 300;
+
+const METRICS = {
+  rssi:        { label: "RSSI (dBm)", unit: "dBm", digits: 0 },
+  gravity:     { label: "Gravity", unit: "", digits: 3 },
+  temperature: { label: "Temperatur", unit: "°", digits: 1 },
+  angle:       { label: "Winkel (°)", unit: "°", digits: 2 },
+  battery:     { label: "Batterie (V)", unit: "V", digits: 2 },
+};
+
+// RSSI quality bands (dBm). Status colors always come with an icon and a label.
+const BANDS = [
+  { min: -67,  label: "gut",      color: "var(--good)" },
+  { min: -75,  label: "ok",       color: "var(--warning)" },
+  { min: -85,  label: "schwach",  color: "var(--serious)" },
+  { min: -999, label: "kritisch", color: "var(--critical)" },
+];
+
+const state = {
+  hours: loadPref("hours", 24),
+  metric: loadPref("metric", "rssi"),
+  device: loadPref("device", ""),
+  devices: [],
+  readings: [],
+  config: {},
+  open: new Set(),
+};
+
+function loadPref(key, fallback) {
+  try { const v = localStorage.getItem("ispindel." + key); return v === null ? fallback : JSON.parse(v); }
+  catch { return fallback; }
+}
+function savePref(key, value) {
+  try { localStorage.setItem("ispindel." + key, JSON.stringify(value)); } catch { /* ignore */ }
+}
+
+// ---------- formatting ----------
+const fmtNum = (v, d) => v == null ? "–" : Number(v).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtTime = (ts) => new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+function fmtAgo(seconds) {
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)} h ${Math.floor(seconds % 3600 / 60)} min`;
+  return `${Math.floor(seconds / 86400)} T ${Math.floor(seconds % 86400 / 3600)} h`;
+}
+function fmtDuration(seconds) {
+  if (seconds < 120) return `${Math.round(seconds)} s`;
+  if (seconds < 7200) return `${Math.round(seconds / 60)} min`;
+  return `${(seconds / 3600).toLocaleString("de-DE", { maximumFractionDigits: 1 })} h`;
+}
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const band = (rssi) => BANDS.find((b) => rssi >= b.min);
+
+const ICONS = {
+  good: '<path d="M3 7.5l2.5 2.5L11 4.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>',
+  warn: '<path d="M7 3v5M7 10.5v.5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  bad:  '<path d="M4 4l6 6M10 4l-6 6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>',
+  wait: '<circle cx="7" cy="7" r="2" fill="currentColor"/>',
+};
+function statusBadge(kind, color, text) {
+  return `<span class="status"><svg width="14" height="14" viewBox="0 0 14 14" style="color:${color}">` +
+    `<circle cx="7" cy="7" r="6.5" fill="currentColor" opacity=".18"/>${ICONS[kind]}</svg>${esc(text)}</span>`;
+}
+function rssiBadge(rssi) {
+  if (rssi == null) return '<span class="muted">–</span>';
+  const b = band(rssi);
+  const kind = b.label === "gut" ? "good" : b.label === "kritisch" ? "bad" : "warn";
+  return statusBadge(kind, b.color, b.label);
+}
+function fwdBadge(r) {
+  switch (r.fwd_status) {
+    case "ok":       return statusBadge("good", "var(--good)", `OK · ${r.fwd_http} · ${r.fwd_ms} ms`);
+    case "error":    return statusBadge("bad", "var(--critical)", r.fwd_http ? `Fehler · HTTP ${r.fwd_http}` : "Fehler · keine Verbindung");
+    case "pending":  return statusBadge("wait", "var(--text-3)", "sende…");
+    case "skipped":  return statusBadge("wait", "var(--text-3)", "übersprungen");
+    default:         return '<span class="muted">deaktiviert</span>';
+  }
+}
+
+// ---------- data ----------
+async function getJSON(url) {
+  const res = await fetch(url);
+  if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
+  return res.json();
+}
+
+async function loadDevices() {
+  state.devices = await getJSON("/api/devices");
+  const sel = $("device");
+  const names = state.devices.map((d) => d.name ?? "");
+  if (!names.includes(state.device)) state.device = names[0] ?? "";
+  sel.innerHTML = state.devices.length
+    ? state.devices.map((d) => `<option value="${esc(d.name ?? "")}">${esc(d.name ?? "(ohne Namen)")} (${d.count})</option>`).join("")
+    : '<option value="">keine Geräte</option>';
+  sel.value = state.device;
+}
+
+async function loadReadings() {
+  const params = new URLSearchParams({ hours: state.hours });
+  if (state.device) params.set("device", state.device);
+  state.readings = await getJSON("/api/readings?" + params);
+  $("csv").href = "/api/readings.csv?" + params;
+  renderAll();
+}
+
+// Missed transmissions: a delta longer than 1.5 x the device's own interval.
+function findGaps(readings) {
+  const gaps = [];
+  let expected = 0, received = 0;
+  for (let i = 1; i < readings.length; i++) {
+    const prev = readings[i - 1], cur = readings[i];
+    const interval = prev.interval || cur.interval;
+    if (!interval) continue;
+    const delta = cur.received_at - prev.received_at;
+    const slots = Math.max(1, Math.round(delta / interval));
+    expected += slots;
+    received += 1;
+    if (delta > interval * 1.5) gaps.push({ from: prev.received_at, to: cur.received_at, missed: slots - 1 });
+  }
+  return { gaps, expected, received };
+}
+
+// ---------- rendering ----------
+function renderAll() {
+  renderTiles();
+  renderChart();
+  renderTable();
+}
+
+function renderTiles() {
+  const rs = state.readings;
+  const last = rs[rs.length - 1];
+  if (!last) {
+    for (const id of ["tRssi", "tLast", "tRange", "tLoss", "tFwd"]) $(id).textContent = "–";
+    $("tRssiQ").innerHTML = $("tLastSub").innerHTML = $("tLossSub").innerHTML = "&nbsp;";
+    $("tFwdSub").textContent = state.config.forwarding ? state.config.grainfather_url : "Weiterleitung deaktiviert";
+    return;
+  }
+  $("tRssi").innerHTML = last.rssi == null ? "–" : `${last.rssi} <small>dBm</small>`;
+  $("tRssiQ").innerHTML = rssiBadge(last.rssi);
+  renderLastSeen();
+
+  const rssis = rs.map((r) => r.rssi).filter((v) => v != null);
+  if (rssis.length) {
+    const avg = rssis.reduce((a, b) => a + b, 0) / rssis.length;
+    $("tRange").innerHTML = `${Math.min(...rssis)} / ${Math.round(avg)} / ${Math.max(...rssis)}`;
+    $("tRangeSub").textContent = `min / Ø / max · ${rssis.length} Werte`;
+  }
+
+  const { gaps, expected, received } = findGaps(rs);
+  if (expected) {
+    const missed = expected - received;
+    $("tLoss").innerHTML = `${fmtNum(received / expected * 100, 1)} <small>%</small>`;
+    $("tLossSub").innerHTML = missed
+      ? statusBadge("warn", "var(--serious)", `${missed} verpasst in ${gaps.length} Lücke${gaps.length === 1 ? "" : "n"}`)
+      : statusBadge("good", "var(--good)", "keine Lücken");
+  } else {
+    $("tLoss").textContent = "–";
+    $("tLossSub").textContent = "zu wenig Daten";
+  }
+
+  renderForward();
+}
+
+function renderForward() {
+  const c = state.config;
+  $("gfCtl").hidden = !c.forwarding;
+  if (!c.forwarding) {
+    $("tFwd").innerHTML = '<span class="muted">aus</span>';
+    $("tFwdSub").textContent = "GRAINFATHER_URL nicht gesetzt – es wird nur geloggt";
+    return;
+  }
+  if (document.activeElement !== $("gfInt")) $("gfInt").value = c.forward_min_interval;
+  $("gfOn").checked = c.forward_enabled;
+
+  const sent = state.readings.filter((r) => ["ok", "error", "pending"].includes(r.fwd_status));
+  const ok = sent.filter((r) => r.fwd_status === "ok").length;
+  const lastSent = sent[sent.length - 1];
+  const parts = [];
+  if (!c.forward_enabled) {
+    $("tFwd").innerHTML = statusBadge("warn", "var(--warning)", "pausiert");
+    parts.push("Master-Switch aus – es wird nur geloggt");
+  } else {
+    $("tFwd").innerHTML = lastSent ? fwdBadge(lastSent) : '<span class="muted">noch nichts gesendet</span>';
+    const wait = c.last_forward_at ? c.last_forward_at + c.forward_min_interval - Date.now() / 1000 : 0;
+    parts.push(wait > 0 ? `nächste Sendung frühestens in ${fmtDuration(wait)}` : "nächster Empfang wird gesendet");
+  }
+  if (sent.length) parts.push(`${ok} / ${sent.length} erfolgreich im Zeitraum`);
+  $("tFwdSub").textContent = parts.join(" · ");
+}
+
+async function saveSettings(patch) {
+  try {
+    const res = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    Object.assign(state.config, await res.json());
+  } catch (err) {
+    console.error("Einstellungen speichern fehlgeschlagen", err);
+  }
+  renderForward();
+}
+
+function renderLastSeen() {
+  const last = state.readings[state.readings.length - 1];
+  if (!last) return;
+  const age = Date.now() / 1000 - last.received_at;
+  $("tLast").innerHTML = `${fmtAgo(age)} <small>her</small>`;
+  if (last.interval) {
+    const due = last.interval - age;
+    $("tLastSub").innerHTML = due >= 0
+      ? `nächste in ~${fmtDuration(due)} (Intervall ${fmtDuration(last.interval)})`
+      : statusBadge(age > last.interval * 1.5 ? "bad" : "warn", age > last.interval * 1.5 ? "var(--critical)" : "var(--warning)",
+          `überfällig seit ${fmtDuration(-due)}`);
+  } else {
+    $("tLastSub").textContent = fmtTime(last.received_at);
+  }
+}
+
+function svg(tag, attrs, parent) {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+  if (parent) parent.appendChild(el);
+  return el;
+}
+
+const TIME_STEPS = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800];
+function timeTicks(t0, t1, maxTicks) {
+  const step = TIME_STEPS.find((s) => (t1 - t0) / s <= maxTicks) ?? 2592000;
+  const offset = new Date().getTimezoneOffset() * 60;   // align ticks to local midnight / hours
+  const ticks = [];
+  for (let t = Math.ceil((t0 - offset) / step) * step + offset; t <= t1; t += step) ticks.push(t);
+  return { ticks, step };
+}
+function fmtTick(t, step) {
+  const d = new Date(t * 1000);
+  const hm = d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" });
+  const dm = d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit" });
+  if (step >= 86400) return dm;
+  return (d.getHours() === 0 && d.getMinutes() === 0) ? dm : hm;
+}
+function niceStep(range, maxTicks) {
+  const raw = range / maxTicks, mag = 10 ** Math.floor(Math.log10(raw));
+  return [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+}
+
+let chartGeom = null;
+
+function renderChart() {
+  const el = $("chart");
+  el.replaceChildren();
+  const metric = METRICS[state.metric];
+  $("chartTitle").textContent = metric.label;
+  const points = state.readings.filter((r) => r[state.metric] != null);
+  const W = el.clientWidth, H = el.clientHeight;
+  el.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  chartGeom = null;
+
+  if (points.length === 0) {
+    svg("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, el).textContent = "Noch keine Daten im Zeitraum";
+    $("legend").innerHTML = "";
+    return;
+  }
+
+  const m = { l: 44, r: 12, t: 10, b: 26 };
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+
+  const now = Date.now() / 1000;
+  let t0 = state.hours ? now - state.hours * 3600 : points[0].received_at;
+  let t1 = now;
+  if (t1 - t0 < 600) t0 = t1 - 600;
+
+  const vals = points.map((p) => p[state.metric]);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (state.metric === "rssi") { lo = Math.min(lo - 5, -90); hi = Math.max(hi + 5, -50); }
+  else { const pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.02 || 1; lo -= pad; hi += pad; }
+  const ystep = niceStep(hi - lo, Math.max(3, Math.floor(ih / 45)));
+  lo = Math.floor(lo / ystep) * ystep; hi = Math.ceil(hi / ystep) * ystep;
+
+  const x = (t) => m.l + (t - t0) / (t1 - t0) * iw;
+  const y = (v) => m.t + (hi - v) / (hi - lo) * ih;
+
+  const clip = svg("clipPath", { id: "plot" }, svg("defs", {}, el));
+  svg("rect", { x: m.l, y: m.t, width: iw, height: ih }, clip);
+
+  // RSSI quality bands as a thin strip on the left edge, plus threshold rules.
+  if (state.metric === "rssi") {
+    let top = hi;
+    for (const b of BANDS) {
+      const bottom = Math.max(b.min, lo);
+      if (bottom < top) {
+        svg("rect", { x: m.l - 4, y: y(top), width: 3, height: y(bottom) - y(top), fill: b.color, rx: 1 }, el);
+        if (b.min > lo) svg("line", { x1: m.l, x2: m.l + iw, y1: y(b.min), y2: y(b.min), stroke: b.color, "stroke-opacity": .55, "stroke-dasharray": "3 4" }, el);
+      }
+      top = Math.min(top, b.min);
+      if (top <= lo) break;
+    }
+  }
+
+  // Grid + y axis labels
+  for (let v = lo; v <= hi + ystep / 2; v += ystep) {
+    svg("line", { x1: m.l, x2: m.l + iw, y1: y(v), y2: y(v), stroke: "var(--grid)" }, el);
+    svg("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end" }, el).textContent = fmtNum(v, ystep < 0.01 ? 3 : ystep < 0.1 ? 2 : ystep < 1 ? 1 : 0);
+  }
+  const { ticks, step } = timeTicks(t0, t1, Math.max(2, Math.floor(iw / 90)));
+  for (const t of ticks) {
+    svg("line", { x1: x(t), x2: x(t), y1: m.t + ih, y2: m.t + ih + 4, stroke: "var(--text-3)" }, el);
+    svg("text", { x: x(t), y: H - 8, "text-anchor": "middle" }, el).textContent = fmtTick(t, step);
+  }
+  svg("line", { x1: m.l, x2: m.l + iw, y1: m.t + ih, y2: m.t + ih, stroke: "var(--text-3)" }, el);
+
+  // Gaps: shaded spans, line is broken across them.
+  const { gaps } = findGaps(state.readings);
+  const g = svg("g", { "clip-path": "url(#plot)" }, el);
+  for (const gap of gaps) {
+    svg("rect", { x: x(gap.from), y: m.t, width: Math.max(2, x(gap.to) - x(gap.from)), height: ih, fill: "var(--gap)" }, g);
+  }
+  const gapStarts = new Set(gaps.map((gp) => gp.from));
+  let d = "";
+  points.forEach((p, i) => {
+    const cmd = i === 0 || gapStarts.has(points[i - 1].received_at) ? "M" : "L";
+    d += `${cmd}${x(p.received_at).toFixed(1)},${y(p[state.metric]).toFixed(1)}`;
+  });
+  svg("path", { d, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
+  // Isolated points (between two gaps) would be invisible as a line - always draw markers when sparse.
+  const showDots = points.length <= 150;
+  points.forEach((p, i) => {
+    const isolated = (i === 0 || gapStarts.has(points[i - 1].received_at)) && (i === points.length - 1 || gapStarts.has(p.received_at));
+    if (showDots || isolated) svg("circle", { cx: x(p.received_at), cy: y(p[state.metric]), r: 3, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 1.5 }, g);
+  });
+
+  // Hover layer
+  const cross = svg("line", { y1: m.t, y2: m.t + ih, stroke: "var(--text-3)", "stroke-width": 1, visibility: "hidden" }, el);
+  const focus = svg("circle", { r: 5, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" }, el);
+  svg("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent", id: "hit" }, el);
+  chartGeom = { points, x, y, cross, focus, m, iw, gaps };
+
+  const legend = [];
+  if (state.metric === "rssi") legend.push(...BANDS.map((b, i) => `<span><i style="background:${b.color}"></i>${b.label} ${i === 0 ? `≥ ${b.min}` : i === BANDS.length - 1 ? `< ${BANDS[i - 1].min}` : `${b.min} … ${BANDS[i - 1].min}`}</span>`));
+  legend.push(`<span><i style="background:var(--gap);outline:1px solid var(--critical)"></i>Lücke (${gaps.reduce((a, gp) => a + gp.missed, 0)} verpasst)</span>`);
+  $("legend").innerHTML = legend.join("");
+}
+
+function onChartMove(ev) {
+  if (!chartGeom) return;
+  const { points, x, y, cross, focus, m, iw, gaps } = chartGeom;
+  const rect = $("chart").getBoundingClientRect();
+  const px = ev.clientX - rect.left;
+  if (px < m.l || px > m.l + iw) return onChartLeave();
+  // nearest point by x (binary search)
+  let lo = 0, hi = points.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (x(points[mid].received_at) < px) lo = mid; else hi = mid; }
+  const p = Math.abs(x(points[lo].received_at) - px) <= Math.abs(x(points[hi].received_at) - px) ? points[lo] : points[hi];
+  const cx = x(p.received_at), cy = y(p[state.metric]);
+  cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
+  focus.setAttribute("cx", cx); focus.setAttribute("cy", cy); focus.setAttribute("visibility", "visible");
+
+  const inGap = gaps.find((gp) => px >= x(gp.from) && px <= x(gp.to));
+  const tip = $("tip");
+  tip.innerHTML =
+    `<div class="t">${fmtTime(p.received_at)}</div>` +
+    `RSSI <b>${p.rssi ?? "–"} dBm</b> ${p.rssi != null ? rssiBadge(p.rssi) : ""}<br>` +
+    `Gravity <b>${fmtNum(p.gravity, 3)}</b> · Temp <b>${fmtNum(p.temperature, 1)}°</b><br>` +
+    `Winkel <b>${fmtNum(p.angle, 2)}°</b> · Batterie <b>${fmtNum(p.battery, 2)} V</b><br>` +
+    `Grainfather ${fwdBadge(p)}` +
+    (inGap ? `<div style="margin-top:4px">${statusBadge("warn", "var(--critical)", `Lücke ${fmtDuration(inGap.to - inGap.from)}, ~${inGap.missed} verpasst`)}</div>` : "");
+  tip.style.display = "block";
+  const wrap = $("chartWrap").clientWidth;
+  const left = cx + 14 + tip.offsetWidth > wrap ? cx - 14 - tip.offsetWidth : cx + 14;
+  tip.style.left = Math.max(0, left) + "px";
+  tip.style.top = Math.max(0, Math.min(cy - 20, $("chart").clientHeight - tip.offsetHeight)) + "px";
+}
+function onChartLeave() {
+  $("tip").style.display = "none";
+  if (chartGeom) { chartGeom.cross.setAttribute("visibility", "hidden"); chartGeom.focus.setAttribute("visibility", "hidden"); }
+}
+
+function rowHTML(r) {
+  return `<tr class="row" data-id="${r.id}">` +
+    `<td>${fmtTime(r.received_at)}</td><td>${esc(r.device_name ?? "–")}</td>` +
+    `<td class="num">${r.rssi ?? "–"} ${r.rssi != null ? rssiBadge(r.rssi) : ""}</td>` +
+    `<td class="num">${fmtNum(r.angle, 2)}</td><td class="num">${fmtNum(r.gravity, 3)}</td>` +
+    `<td class="num">${fmtNum(r.temperature, 1)}${r.temp_units ? " " + esc(r.temp_units) : ""}</td>` +
+    `<td class="num">${fmtNum(r.battery, 2)} V</td><td class="num">${r.interval ? fmtDuration(r.interval) : "–"}</td>` +
+    `<td>${fwdBadge(r)}</td></tr>`;
+}
+function detailHTML(r) {
+  let raw = r.raw;
+  try { raw = JSON.stringify(JSON.parse(r.raw), null, 2); } catch { /* keep as-is */ }
+  return `<tr class="detail" data-detail="${r.id}"><td colspan="9"><div class="detail-grid">` +
+    `<div><b>Empfangen</b> <span class="muted">von ${esc(r.remote_addr)} auf ${esc(r.path)}</span><pre>${esc(raw)}</pre></div>` +
+    `<div><b>Grainfather-Antwort</b> <span class="muted">${r.fwd_at ? fmtTime(r.fwd_at) : ""}</span>` +
+    `<pre>${r.fwd_status === "disabled" ? "Weiterleitung deaktiviert" : r.fwd_status === "skipped" ? "Nicht gesendet – " + esc(r.fwd_response) : esc(r.fwd_response ?? "(noch keine Antwort)")}</pre></div>` +
+    `</div></td></tr>`;
+}
+function renderTable(flashId) {
+  const rows = state.readings.slice(-TABLE_LIMIT).reverse();
+  $("rows").innerHTML = rows.map((r) => rowHTML(r) + (state.open.has(r.id) ? detailHTML(r) : "")).join("");
+  $("noRows").hidden = rows.length > 0;
+  if (flashId) document.querySelector(`tr.row[data-id="${flashId}"]`)?.classList.add("flash");
+}
+
+// ---------- live updates ----------
+function connectEvents() {
+  const es = new EventSource("/api/events");
+  es.onopen = () => { $("live").classList.add("on"); $("liveText").textContent = "live"; };
+  es.onerror = () => { $("live").classList.remove("on"); $("liveText").textContent = "getrennt – verbinde neu…"; };
+  es.addEventListener("reading", async (ev) => {
+    const r = JSON.parse(ev.data);
+    if (!state.devices.some((d) => (d.name ?? "") === (r.device_name ?? ""))) {
+      await loadDevices();
+      if (state.device !== (r.device_name ?? "")) return loadReadings();
+    }
+    const dev = state.devices.find((d) => (d.name ?? "") === (r.device_name ?? ""));
+    if (dev) { dev.count++; dev.last_seen = r.received_at; }
+    if ((r.device_name ?? "") !== state.device) return;
+    state.readings.push(r);
+    renderTiles(); renderChart(); renderTable(r.id);
+  });
+  es.addEventListener("update", (ev) => {
+    const r = JSON.parse(ev.data);
+    const i = state.readings.findIndex((x) => x.id === r.id);
+    if (i < 0) return;
+    state.readings[i] = r;
+    renderTiles(); renderTable();
+  });
+  es.addEventListener("settings", (ev) => {
+    Object.assign(state.config, JSON.parse(ev.data));
+    renderForward();
+  });
+}
+
+// ---------- wiring ----------
+function setPressed(groupId, attr, value) {
+  for (const b of $(groupId).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset[attr] === String(value)));
+}
+
+$("range").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"); if (!b) return;
+  state.hours = Number(b.dataset.h); savePref("hours", state.hours);
+  setPressed("range", "h", state.hours); loadReadings();
+});
+$("metric").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"); if (!b) return;
+  state.metric = b.dataset.m; savePref("metric", state.metric);
+  setPressed("metric", "m", state.metric); renderChart();
+});
+$("device").addEventListener("change", (ev) => {
+  state.device = ev.target.value; savePref("device", state.device); loadReadings();
+});
+$("rows").addEventListener("click", (ev) => {
+  const tr = ev.target.closest("tr.row"); if (!tr) return;
+  const id = Number(tr.dataset.id);
+  state.open.has(id) ? state.open.delete(id) : state.open.add(id);
+  renderTable();
+});
+const chartEl = $("chart");
+chartEl.addEventListener("pointermove", onChartMove);
+chartEl.addEventListener("pointerleave", onChartLeave);
+new ResizeObserver(() => renderChart()).observe($("chartWrap"));
+$("gfOn").addEventListener("change", (ev) => saveSettings({ forward_enabled: ev.target.checked }));
+$("gfInt").addEventListener("change", (ev) => {
+  const v = Math.round(Number(ev.target.value));
+  if (Number.isFinite(v) && v >= 0 && v <= 86400) saveSettings({ forward_min_interval: v });
+  else renderForward();
+});
+setInterval(() => { renderLastSeen(); renderForward(); }, 5000);
+setInterval(() => { if (state.hours) renderChart(); }, 60000);   // keep the time window sliding
+
+(async function init() {
+  setPressed("range", "h", state.hours);
+  setPressed("metric", "m", state.metric);
+  try {
+    state.config = await getJSON("/api/config");
+    await loadDevices();
+    await loadReadings();
+  } catch (err) {
+    console.error(err);
+    $("liveText").textContent = "Fehler beim Laden";
+  }
+  connectEvents();
+})();
+</script>
+</body>
+</html>
