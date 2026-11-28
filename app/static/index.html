@@ -3,6 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#f4f4f2" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#111110" media="(prefers-color-scheme: dark)">
 <title>iSpindel Relay</title>
 <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><path d='M2 12a8 8 0 0 1 12 0' fill='none' stroke='%232a78d6' stroke-width='2'/><path d='M5 13a4.5 4.5 0 0 1 6 0' fill='none' stroke='%232a78d6' stroke-width='2'/></svg>">
 <style>
@@ -125,6 +127,12 @@ select, button, .btn {
 .card { padding: 14px; margin-bottom: 16px; min-width: 0; }
 .card-sec + .card-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--grid); }
 .layout > * { min-width: 0; }
+/* Jump links below the header; from 1600 px the side column makes them unnecessary. */
+.jump { display: flex; flex-wrap: wrap; gap: 4px 6px; margin: -6px 0 12px; font-size: 13px; }
+.jump a { color: var(--text-2); text-decoration: none; padding: 4px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); }
+.jump a:hover { color: var(--text); border-color: var(--input-border); }
+@media (min-width: 1600px) { .jump { display: none; } }
+.card[id], details[id] { scroll-margin-top: 12px; }
 .welcome { padding: 20px; }
 .welcome h2 { font-size: 18px; }
 .welcome p { margin: 10px 0; max-width: 75ch; }
@@ -323,6 +331,9 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
       </div>
     </div>
   </header>
+  <nav class="jump monitor" aria-label="Abschnitte">
+    <a href="#secChart">Diagramm</a><a href="#secData">Daten</a><a href="#gravCard">Grainfather</a><a href="#secBatches">Sude</a>
+  </nav>
   <div class="banner" id="banner" role="alert" hidden>
     <span id="bannerText"></span>
     <button type="button" id="bannerRetry">erneut versuchen</button>
@@ -368,7 +379,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
       Kacheln, Diagramm und Tabelle.</p>
   </section>
 
-  <section class="card monitor">
+  <section class="card monitor" id="secChart">
     <div class="card-head">
       <h2 id="chartTitle">RSSI (dBm)</h2>
       <div class="seg" id="metric" role="group" aria-label="Messgröße">
@@ -392,7 +403,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
     <div class="legend" id="legend"></div>
   </section>
 
-  <section class="card monitor">
+  <section class="card monitor" id="secData">
     <div class="card-head">
       <h2>Empfangene Daten</h2>
       <span class="hint">Zeit bzw. Zeile anklicken für Rohdaten und Grainfather-Antwort</span>
@@ -484,7 +495,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
     </section>
   </details>
 
-  <section class="card">
+  <section class="card" id="secBatches">
     <div class="card-head">
       <h2>Sude &amp; Archiv</h2>
     </div>
@@ -898,6 +909,13 @@ function renderTiles() {
     : `RSSI Ø ${Math.round(rssis.reduce((a, b) => a + b, 0) / rssis.length)} <span class="muted">(${Math.min(...rssis)} … ${Math.max(...rssis)})</span>`;
 
   renderForward();
+  renderTitle();
+}
+
+// Tab title with the state that matters for a pinned tab: overdue, else the current gravity.
+function renderTitle() {
+  const grav = $("tGrav").textContent.trim();
+  document.title = deviceLate ? "⚠ überfällig · iSpindel Relay" : grav && grav !== "–" ? `${grav} · iSpindel Relay` : "iSpindel Relay";
 }
 
 const sgToPlato = (sg) => -616.868 + 1111.14 * sg - 630.272 * sg ** 2 + 135.997 * sg ** 3;
@@ -996,8 +1014,10 @@ async function saveSettings(patch) {
 }
 
 // Device status (last reception, next one due, RSSI now): independent of view and time window.
+let deviceLate = false;   // more than 1.5 intervals without a reading
 function renderLastSeen() {
   const dev = curDevice(), rssi = known("rssi");
+  deviceLate = false;
   $("tRssi").innerHTML = !rssi ? "&nbsp;" : `RSSI ${rssi.value} dBm ${rssiBadge(rssi.value)}` +
     (rssi.at < dev.last_seen ? ` <span class="muted">von ${fmtClock(rssi.at)}</span>` : "");
   if (!dev) {
@@ -1009,7 +1029,7 @@ function renderLastSeen() {
   const interval = known("interval")?.value;   // the newest reading may lack it (partial payload)
   $("tLast").innerHTML = `${fmtAgo(age)} <small>her</small>`;
   if (interval) {
-    const due = interval - age, late = age > interval * 1.5;
+    const due = interval - age, late = deviceLate = age > interval * 1.5;
     $("tLastSub").innerHTML = due >= 0
       ? `nächste in ~${fmtDuration(due)} <span class="muted">(alle ${fmtDuration(interval)})</span>`
       : statusBadge(late ? "bad" : "warn", late ? "var(--critical)" : "var(--warning-ink)", `überfällig seit ${fmtAgo(-due)}`);
@@ -1890,6 +1910,8 @@ $("chartZoomReset").addEventListener("click", () => {
   renderChart();
 });
 new ResizeObserver(() => renderChart()).observe($("chartWrap"));
+// The Grainfather jump link also opens the (collapsible) card.
+document.querySelector('.jump a[href="#gravCard"]').addEventListener("click", () => { $("gravCard").open = true; });
 $("gfOpen").addEventListener("click", () => {
   $("gravCard").open = true;
   $("gravCard").scrollIntoView({ behavior: scrollBehavior(), block: "start" });
@@ -1951,7 +1973,7 @@ $("calApply").addEventListener("click", () => {
   updateGravityInfo();
   $("gravCard").scrollIntoView({ behavior: scrollBehavior(), block: "start" });
 });
-setInterval(() => { renderLastSeen(); renderForward(); }, 5000);
+setInterval(() => { renderLastSeen(); renderForward(); renderTitle(); }, 5000);
 setInterval(() => {   // keep the time window sliding
   if (!state.hours || batchView()) return;
   if (pruneWindow()) { renderTiles(); renderTable(); }

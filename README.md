@@ -49,7 +49,9 @@ Darunter:
 - **Sude & Archiv**: laufenden Sud festlegen, Zeiträume einem Sud zuordnen, archivieren, wiederherstellen, löschen
 
 Auf breiten Bildschirmen (ab 1600 px) stehen Diagramm und Tabelle links, *Grainfather* und *Sude & Archiv* rechts
-daneben. Auf dem Handy liegen die Kacheln zweispaltig, damit das Diagramm schon auf dem ersten Bildschirm beginnt.
+daneben. Darunter gibt es unter dem Kopf Sprungmarken (Diagramm · Daten · Grainfather · Sude). Auf dem Handy liegen
+die Kacheln zweispaltig, damit das Diagramm schon auf dem ersten Bildschirm beginnt. Der Tab-Titel zeigt
+„⚠ überfällig“ bzw. die aktuelle Gravity, die Browserleiste auf dem Handy folgt dem Hell-/Dunkel-Modus.
 
 Live-Updates laufen per Server-Sent Events, ein Reload ist nicht nötig. Der Server schickt alle 15 s ein `ping`;
 bleibt die Verbindung 40 s stumm (WLAN-Wechsel, Standby), verbindet das Dashboard neu und lädt alles nach. Im
