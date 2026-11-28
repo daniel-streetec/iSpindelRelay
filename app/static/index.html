@@ -221,6 +221,7 @@ details.tools[open] > summary { margin-bottom: 10px; }
 }
 .tooltip b { font-variant-numeric: tabular-nums; }
 .tooltip .t { color: var(--text-2); margin-bottom: 3px; }
+.tooltip .lead { font-size: 14px; margin-bottom: 4px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px 14px; color: var(--text-2); font-size: 12px; margin-top: 6px; }
 .legend span { display: inline-flex; align-items: center; gap: 5px; }
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
@@ -1253,7 +1254,13 @@ function renderChart() {
   $("chartDesc").textContent = `${range}: ${points.length.toLocaleString("de-DE")} Werte, min ${val(lo)}, max ${val(hi)}, ` +
     `letzter ${val(vals[vals.length - 1])}, ${findGaps(state.readings).gaps.length} Lücken.`;
   if (state.metric === "rssi") { lo = Math.min(lo - 5, -90); hi = Math.max(hi + 5, -50); }
-  else { const pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.02 || 1; lo -= pad; hi += pad; }
+  else {
+    // Minimum span, so that sensor noise at the end of a fermentation doesn't fill the whole height and look
+    // like activity (not when zoomed in by hand: then the detail is wanted).
+    const minSpan = zoom === "manual" ? 0 : isGrav ? (gravUnit().p ? 1.5 : 0.006) : state.metric === "temperature" ? 2 : 0;
+    if (hi - lo < minSpan) { const c = (hi + lo) / 2; lo = c - minSpan / 2; hi = c + minSpan / 2; }
+    const pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.02 || 1; lo -= pad; hi += pad;
+  }
   const ystep = niceStep(hi - lo, Math.max(3, Math.floor(ih / 45)));
   lo = Math.floor(lo / ystep) * ystep; hi = Math.ceil(hi / ystep) * ystep;
 
@@ -1293,7 +1300,10 @@ function renderChart() {
   // Gaps: shaded spans, line is broken across them.
   const { gaps } = findGaps(state.readings);
   const g = svg("g", { "clip-path": "url(#plot)" }, el);
-  for (const gap of gaps) {
+  // Outside RSSI single missed transmissions are noise (the reception tile counts them): only longer outages get
+  // a band, the others just break the line.
+  const bandWorthy = (gp) => state.metric === "rssi" || gp.missed >= 3 || gp.to - gp.from >= (t1 - t0) * 0.04;
+  for (const gap of gaps.filter(bandWorthy)) {
     svg("rect", { x: x(gap.from), y: m.t, width: Math.max(2, x(gap.to) - x(gap.from)), height: ih, fill: "var(--gap)" }, g);
   }
   const gapStarts = new Set(gaps.map((gp) => gp.from));
@@ -1338,12 +1348,21 @@ function onChartMove(ev) {
 
   const inGap = gaps.find((gp) => px >= x(gp.from) && px <= x(gp.to));
   const tip = $("tip");
+  // The metric shown in the chart first and larger, the others below, two per line.
+  const gu = (v) => v != null ? " " + gravUnit().unit : "";
+  const lines = {
+    gravity_corr: `${METRICS.gravity_corr.name} <b>${fmtGrav(p.gravity_corr)}${gu(p.gravity_corr)}</b> <span class="muted">(${fmtGravOther(p.gravity_corr)})</span>`,
+    gravity: oneGravity() ? null : `${METRICS.gravity.name} <b>${fmtGrav(p.gravity)}${gu(p.gravity)}</b>`,
+    temperature: `Temperatur <b>${fmtUnit(p.temperature, 1, tempUnit(p))}</b>`,
+    rssi: `RSSI <b>${fmtUnit(p.rssi, 0, "dBm")}</b> ${p.rssi != null ? rssiBadge(p.rssi) : ""}`,
+    angle: `Winkel <b>${fmtUnit(p.angle, 2, "°")}</b>`,
+    battery: `Batterie <b>${fmtUnit(p.battery, 2, "V")}</b>`,
+  };
+  const rest = Object.keys(lines).filter((k) => k !== state.metric && lines[k]).map((k) => lines[k]);
   tip.innerHTML =
     `<div class="t">${fmtTime(p.received_at)}</div>` +
-    `RSSI <b>${fmtUnit(p.rssi, 0, "dBm")}</b> ${p.rssi != null ? rssiBadge(p.rssi) : ""}<br>` +
-    `Gravity <b>${fmtGrav(p.gravity_corr)}${p.gravity_corr != null ? " " + gravUnit().unit : ""}</b> <span class="muted">(${fmtGravOther(p.gravity_corr)}` +
-      `${oneGravity() ? "" : ` · iSpindel ${fmtGrav(p.gravity)}`})</span> · Temp <b>${fmtUnit(p.temperature, 1, tempUnit(p))}</b><br>` +
-    `Winkel <b>${fmtUnit(p.angle, 2, "°")}</b> · Batterie <b>${fmtUnit(p.battery, 2, "V")}</b><br>` +
+    `<div class="lead">${lines[state.metric]}</div>` +
+    rest.map((l, i) => l + (i % 2 ? "<br>" : " · ")).join("").replace(/ · $/, "<br>") +
     `Grainfather ${fwdBadge(p)}` +
     (inGap ? `<div style="margin-top:4px">${statusBadge("warn", "var(--critical)", `Lücke ${fmtDuration(inGap.to - inGap.from)}, ~${inGap.missed} verpasst`)}</div>` : "");
   tip.style.display = "block";
