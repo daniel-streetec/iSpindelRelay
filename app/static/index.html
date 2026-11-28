@@ -1093,10 +1093,40 @@ $("batchRows").addEventListener("click", (ev) => {
 });
 
 // ---------- live updates ----------
+function setLive(on, text) {
+  $("live").classList.toggle("on", on);
+  $("liveText").textContent = text;
+}
+
+// Everything except the calibration points; also used to catch up after an SSE reconnect.
+async function reloadAll() {
+  state.config = await getJSON("/api/config");
+  await loadBatches();
+  await loadDevices();
+  await loadReadings();
+  renderGravity();
+}
+
+let connectedOnce = false, loadFailed = false;
 function connectEvents() {
   const es = new EventSource("/api/events");
-  es.onopen = () => { $("live").classList.add("on"); $("liveText").textContent = "live"; };
-  es.onerror = () => { $("live").classList.remove("on"); $("liveText").textContent = "getrennt – verbinde neu…"; };
+  es.onopen = async () => {
+    // Events sent while disconnected are lost, so reload instead of trusting the current state.
+    if (connectedOnce || loadFailed) {
+      try {
+        await reloadAll();
+        if (loadFailed) await loadCalibration();
+        loadFailed = false;
+      } catch (err) {
+        console.error(err);
+        loadFailed = true;
+        return setLive(false, "Fehler beim Laden");
+      }
+    }
+    connectedOnce = true;
+    setLive(true, "live");
+  };
+  es.onerror = () => { if (!loadFailed) setLive(false, "getrennt – verbinde neu…"); };
   es.addEventListener("reading", async (ev) => {
     const r = JSON.parse(ev.data);
     if (!state.devices.some((d) => (d.name ?? "") === (r.device_name ?? ""))) {
@@ -1210,15 +1240,12 @@ setInterval(() => { if (state.hours) renderChart(); }, 60000);   // keep the tim
   setPressed("range", "h", state.hours);
   setPressed("metric", "m", state.metric);
   try {
-    state.config = await getJSON("/api/config");
-    await loadBatches();
-    await loadDevices();
-    await loadReadings();
-    renderGravity();
+    await reloadAll();
     await loadCalibration();
   } catch (err) {
     console.error(err);
-    $("liveText").textContent = "Fehler beim Laden";
+    loadFailed = true;
+    setLive(false, "Fehler beim Laden");
   }
   connectEvents();
 })();
