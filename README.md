@@ -3,7 +3,7 @@
 Kleiner Relay-Dienst für die iSpindel:
 
 - **empfängt** die HTTP-Posts der iSpindel und **loggt** jeden Datensatz (SQLite),
-- zeigt den **Gärverlauf** (Gravity, Trend, Stammwürze, Vergärungsgrad), **RSSI**, Temperatur, Winkel und Batterie
+- zeigt den **Gärverlauf** (Gravity, Trend, Stammwürze, Vergärungsgrad, geschätzter Alkohol), **RSSI**, Temperatur, Winkel und Batterie
   live im Browser, inkl. Erkennung ausgebliebener Sendungen (Lücken),
 - **leitet** den Datensatz an **Grainfather** weiter, mit **Master-Switch** und **Drosselung** („max. alle X
   Sekunden“), und protokolliert die Antwort,
@@ -120,10 +120,16 @@ Polynom 1. bis 3. Grades (kleinste Quadrate) und zeigt, wie gut es passt („pas
 
 **Kacheln** (aktueller Stand des gewählten Geräts):
 
-- **Gravity** in der Einheit, die Grainfather bekommt, darunter die andere Einheit, Temperatur und Akku (Warnung unter
-  3,5 V). Dazu, ob die Gärung noch läuft: Änderung in 24 h bzw. „stabil seit …“ (mindestens 24 h weniger als
-  0,001 SG Bewegung), sowie **SW** (Stammwürze = Median der ersten 2 h des Sudes) und scheinbarer Vergärungsgrad.
-  Trend und „stabil“ beziehen sich auf den gewählten Zeitraum. In einer archivierten Sud-Ansicht: Werte am Sud-Ende.
+- **Gravity** in der Anzeige-Einheit, darunter die andere Einheit, Temperatur und Akku (Warnung unter 3,5 V). Der
+  Umschalter **SG | °P** in der Kachel wählt die Einheit für das ganze Dashboard (Kachel, Diagramm, Tooltip,
+  Tabelle). Sie wird auf dem Server gespeichert (gilt auf Handy und Desktop gleich, Standard SG) und ist unabhängig
+  von der Einheit, die Grainfather bekommt. Dazu, ob die Gärung noch läuft: Änderung in 24 h bzw. „stabil seit …“
+  (mindestens 24 h weniger als 0,001 SG Bewegung). Trend und „stabil“ beziehen sich auf den gewählten Zeitraum.
+- Für den Sud des neuesten Messwerts: **SW** (Stammwürze), scheinbarer Vergärungsgrad und **≈ % vol** (geschätzter
+  Alkohol). Grundlage sind alle Werte des Sudes, temperaturkorrigiert auf 20 °C (Standard-Hydrometer-Korrektur;
+  ohne Temperatur unkorrigiert) und mit einem gleitenden Median über 5 Messwerte geglättet. SW ist der höchste
+  geglättete Wert, „aktuell“ der neueste; Alkohol = 76,08 · (SW − SG) / (1,775 − SW) · SG / 0,794. An Grainfather
+  geht weiterhin der unkorrigierte Wert. In einer archivierten Sud-Ansicht: Werte am Sud-Ende.
 - **Letzter Empfang**, wann der nächste fällig bzw. wie lange er überfällig ist, und **RSSI aktuell** (gut ≥ −67,
   ok ≥ −75, schwach ≥ −85, darunter kritisch). Beides gilt unabhängig vom Zeitraum; ein Datensatz mit fehlenden
   Feldern überschreibt nicht den zuletzt bekannten RSSI bzw. das Intervall.
@@ -202,7 +208,7 @@ Hinweise für automatisierte Tests (Testserver, Fake-Device, UI-Prüfung) stehen
 | `GET` | `/api/readings.csv` | CSV-Export (gleiche Parameter, ohne Limit) |
 | `GET` | `/api/devices` | bekannte Geräte mit neuesten Werten |
 | `GET` | `/api/config` | Konfiguration und Weiterleitungsstatus |
-| `PUT` | `/api/settings` | `forward_enabled`, `forward_min_interval`, `gravity_mode`, `gravity_formula`, `grainfather_unit` (alle optional) |
+| `PUT` | `/api/settings` | `forward_enabled`, `forward_min_interval`, `gravity_mode`, `gravity_formula`, `grainfather_unit`, `display_unit` (Dashboard: `SG`/`P`) (alle optional) |
 | `POST` | `/api/forward/now` | `{"device": …}`: letzten Datensatz sofort senden |
 | `POST` | `/api/gravity/preview` | Formel an einem Winkel ausrechnen |
 | `GET`/`PUT` | `/api/gravity/calibration` | Kalibrierpunkte |

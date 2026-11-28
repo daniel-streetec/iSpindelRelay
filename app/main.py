@@ -125,6 +125,7 @@ class SettingsUpdate(BaseModel):
     gravity_mode: Literal["device", "formula"] | None = None
     gravity_formula: str | None = Field(default=None, max_length=MAX_FORMULA_CHARS)
     grainfather_unit: Literal["SG", "P"] | None = None
+    display_unit: Literal["SG", "P"] | None = None     # dashboard only
 
 
 # Plausible reference values; outside these the value was most likely typed in the wrong unit.
@@ -298,13 +299,14 @@ def create_app(settings: Settings | None = None,
     @app.put("/api/settings")
     async def put_settings(update: SettingsUpdate) -> JSONResponse:
         try:
-            gravity.update(update.gravity_formula, update.grainfather_unit, update.gravity_mode)
+            gravity.update(update.gravity_formula, update.grainfather_unit, update.gravity_mode,
+                           update.display_unit)
         except ValueError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=422)
         policy.update(update.forward_enabled, update.forward_min_interval)
-        log.info("Settings changed: forwarding %s, min. interval %d s, gravity %s, formula %r, unit %s",
-                 "ON" if policy.enabled else "OFF", policy.min_interval, gravity.mode, gravity.formula_text,
-                 gravity.unit)
+        log.info("Settings changed: forwarding %s, min. interval %d s, gravity %s, formula %r, unit %s, "
+                 "display %s", "ON" if policy.enabled else "OFF", policy.min_interval, gravity.mode,
+                 gravity.formula_text, gravity.unit, gravity.display_unit)
         current = {**policy.as_dict(), **gravity.as_dict()}
         broker.publish("settings", current)
         return JSONResponse(current)

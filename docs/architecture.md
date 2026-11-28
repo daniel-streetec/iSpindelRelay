@@ -9,7 +9,7 @@ Dienste.
 |---|---|
 | `app/main.py` | `create_app()` (App-Factory): Endpunkte, Ingest, `ForwardPolicy` (Master-Switch + Drosselung), `Broker` (SSE-Fan-out) |
 | `app/db.py` | `Database`: eine SQLite-Verbindung hinter einem Lock, Schema und Migrationen, alle Abfragen |
-| `app/gravity.py` | Formel-Parser (`compile_formula`, AST-Whitelist statt `eval`), SG ↔ Plato, Kalibrier-Fit, `GravityPolicy` (Quelle, Einheit, Umbau des Payloads) |
+| `app/gravity.py` | Formel-Parser (`compile_formula`, AST-Whitelist statt `eval`), SG ↔ Plato, Temperaturkorrektur, Glättung, Alkohol, Kalibrier-Fit, `GravityPolicy` (Quelle, Einheiten für Grainfather und Anzeige, Umbau des Payloads) |
 | `app/forwarder.py` | `Forwarder`: HTTP-POST an Grainfather (httpx), `mask_url` für die Anzeige |
 | `app/config.py` | `Settings` aus Umgebungsvariablen |
 | `app/static/index.html` | das gesamte Dashboard (HTML, CSS, Vanilla JS, SVG-Diagramm) |
@@ -45,7 +45,10 @@ Broker ──SSE /api/events──▶ Dashboard (patcht seinen Zustand, lädt be
   Kalibrierung: `fit_polynomial()` (Normalgleichungen, Gauß) und `format_polynomial()` (Dezimalschreibweise); die
   Formel wird erst mit „Speichern“ aktiv.
 - **Sude**: `settings.current_batch_id` ist der laufende Sud, neue benannte Readings bekommen dessen `batch_id`.
-  Archivierte Sude sind in der Ansicht `active` ausgeblendet. Die Stammwürze (`og`) ist der Median der ersten 2 h.
+  Archivierte Sude sind in der Ansicht `active` ausgeblendet. `/api/batches` liefert je Sud `og`, `sg` und `abv`:
+  alle Werte des Sudes werden mit `temp_correct()` auf 20 °C korrigiert und per `rolling_median()` (5 Werte)
+  geglättet; `og` ist das Maximum, `sg` der neueste Wert, `abv` daraus (`gravity.abv()`). Nur Anzeige, die
+  Weiterleitung bleibt unkorrigiert.
   Änderungen an Suden/Auswahl senden `reload` mit der neuen Sud-Liste.
 - **Retention**: nach jedem Ingest werden Readings ohne Sud gelöscht, die älter als `RETENTION_DAYS` sind.
 
@@ -59,7 +62,7 @@ readings   id, received_at, remote_addr, path, raw,
            batch_id → batches.id (NULL = ohne Sud)
 batches    id, name, created_at, archived
 settings   key, value   (forward_enabled, forward_min_interval, gravity_mode, gravity_formula,
-                         grainfather_unit, calibration_points (JSON), current_batch_id)
+                         grainfather_unit, display_unit, calibration_points (JSON), current_batch_id)
 ```
 
 Neue Spalten kommen über `MIGRATIONS` in `db.py` (`ALTER TABLE` beim Start). Einstellungen aus dem Dashboard liegen in
@@ -84,7 +87,7 @@ Das Script ist in markierte Abschnitte (`// ---------- … ----------`) geteilt:
 | formatting & small helpers | Zahlen/Zeit, Status-Badges, Gravity-Einheit, Feldfehler, Zwei-Klick-Bestätigung |
 | API | `getJSON`/`postJSON` mit 10-s-Timeout, Fehlertexte, Banner |
 | devices, brews and readings | Geräte, Sude, Ansicht/Zeitraum, `loadReadings()` (nur die neueste Anfrage gewinnt), Lückenerkennung |
-| status tiles | die vier Kacheln, Gärtrend |
+| status tiles | die vier Kacheln, Gärtrend, SW/sVG/Alkohol, Anzeige-Einheit SG/°P |
 | Grainfather forwarding | Statuszeile, Schalter, Intervall, „Jetzt senden“ |
 | chart | SVG-Diagramm, Achsen, Lücken, Tooltip, Zoom |
 | data table | Tabellenzeilen, Detailzeilen |

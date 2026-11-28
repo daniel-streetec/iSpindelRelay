@@ -6,6 +6,8 @@ import time
 from pathlib import Path
 from typing import Any
 
+from .gravity import abv, rolling_median, temp_correct
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS readings (
     id            INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -64,9 +66,6 @@ View = str | int
 # Device filter value for readings without a name (non-JSON posts, misconfigured devices).
 # An empty/None device filter means "all devices".
 DEVICE_NONE = "__none__"
-
-# A brew's original gravity is taken from its first two hours (median), see Database.batches().
-OG_WINDOW = 7200
 
 
 def device_clause(device: str | None) -> tuple[str | None, list]:
@@ -230,23 +229,21 @@ class Database:
         with self._lock:
             rows = [{**dict(r), "archived": bool(r["archived"])} for r in self._conn.execute(sql).fetchall()]
             for b in rows:
-                b["og"] = self._original_gravity(b)
+                b.update(self._brew_gravity(b["id"]))
             return rows
 
-    def _original_gravity(self, batch: dict) -> float | None:
-        """Original gravity (SG) of a brew: median of its first OG_WINDOW seconds, once it has that much data.
-
-        The median keeps single outliers (spindle still settling, a bubble) out of the value."""
-        if batch["first"] is None or batch["last"] - batch["first"] < OG_WINDOW:
-            return None
-        values = [r[0] for r in self._conn.execute(
-            "SELECT COALESCE(gravity_corr, gravity) AS g FROM readings WHERE batch_id = ? AND received_at <= ? "
-            "AND COALESCE(gravity_corr, gravity) IS NOT NULL ORDER BY g",
-            (batch["id"], batch["first"] + OG_WINDOW)).fetchall()]
-        if not values:
-            return None
-        mid = len(values) // 2
-        return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
+    def _brew_gravity(self, batch_id: int) -> dict:
+        """Gravity of a brew, temperature-corrected to 20 °C and smoothed (rolling median) against noise spikes:
+        og = highest smoothed value, sg = newest smoothed value, abv = estimated alcohol (% vol) from both."""
+        values = [temp_correct(g, t, u) for g, t, u in self._conn.execute(
+            "SELECT COALESCE(gravity_corr, gravity), temperature, temp_units FROM readings "
+            "WHERE batch_id = ? AND COALESCE(gravity_corr, gravity) IS NOT NULL ORDER BY received_at",
+            (batch_id,)).fetchall()]
+        smoothed = rolling_median(values)
+        if not smoothed:
+            return {"og": None, "sg": None, "abv": None}
+        og, sg = max(smoothed), smoothed[-1]
+        return {"og": og, "sg": sg, "abv": abv(og, sg)}
 
     def batch(self, batch_id: int) -> dict | None:
         return next((b for b in self.batches() if b["id"] == batch_id), None)

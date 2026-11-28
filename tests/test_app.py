@@ -7,7 +7,8 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.forwarder import mask_url
-from app.gravity import compile_formula, fit_polynomial, format_polynomial, plato_to_sg, sg_to_plato
+from app.gravity import (abv, compile_formula, fit_polynomial, format_polynomial, plato_to_sg,
+                         rolling_median, sg_to_plato, temp_correct)
 from app.main import create_app, extract_fields
 
 PAYLOAD = {
@@ -459,14 +460,56 @@ def test_nameless_posts_are_not_assigned_or_forwarded(tmp_path):
     assert batch["count"] == 1
 
 
-def test_batches_report_original_gravity(client):
+def test_temp_correct():
+    assert temp_correct(1.050, 20.0) == pytest.approx(1.050)                     # reference temperature
+    assert temp_correct(1.050, None) == 1.050                                    # no temperature: unchanged
+    assert temp_correct(1.050, 30.0) == pytest.approx(1.0526, abs=1e-4)         # warm wort reads low
+    assert temp_correct(1.050, 10.0) == pytest.approx(1.0485, abs=1e-4)
+    assert temp_correct(1.050, 86.0, "F") == pytest.approx(temp_correct(1.050, 30.0))
+    assert temp_correct(1.050, 30.0, None) == temp_correct(1.050, 30.0, "C")     # missing units = °C
+
+
+def test_rolling_median_and_abv():
+    assert rolling_median([1, 2, 3, 4]) == []
+    assert rolling_median([1, 9, 2, 3, 4, 5]) == [3, 4]                          # the spike 9 is ignored
+    assert abv(1.050, 1.010) == pytest.approx(5.33, abs=0.02)
+    assert abv(1.050, 1.055) == 0                                                # clamped
+
+
+def test_batches_report_gravity_and_abv(client):
     batch_id = client.post("/api/batches", json={"name": "IPA", "current": True}).json()["batch_id"]
-    for ts, g in ((1000, 1.060), (2000, 1.062), (3000, 1.090), (5000, 1.061)):    # 1.090: outlier
-        post_at(client, ts, gravity=g)
-    assert client.get("/api/batches").json()["batches"][0]["og"] is None             # less than 2 h of data
-    post_at(client, 9000, gravity=1.050)
+    for ts in range(4):
+        post_at(client, 1000 + ts, gravity=1.050, temperature=20.0)
+    assert client.get("/api/batches").json()["batches"][0]["og"] is None            # fewer than 5 readings
+    gravities = [1.050, 1.090, 1.048, 1.030, 1.020, 1.012, 1.010, 1.010, 1.010]  # 1.090: spike
+    for i, g in enumerate(gravities):
+        post_at(client, 2000 + i, gravity=g, temperature=20.0)
+    post_at(client, 3000, angle=30, temperature=None)                            # no gravity: ignored
     batch = client.get("/api/batches").json()["batches"][0]
-    assert batch["id"] == batch_id and batch["og"] == pytest.approx(1.0615)          # median of the first 2 h
+    assert batch["id"] == batch_id
+    assert batch["og"] == pytest.approx(1.050) and batch["sg"] == pytest.approx(1.010)
+    assert batch["abv"] == pytest.approx(abv(1.050, 1.010))
+
+
+def test_batch_gravity_is_temperature_corrected(client):
+    client.post("/api/batches", json={"name": "IPA", "current": True})
+    for i in range(5):
+        post_at(client, 1000 + i, gravity=1.050, temperature=86.0, temp_units="F")
+    batch = client.get("/api/batches").json()["batches"][0]
+    assert batch["og"] == pytest.approx(temp_correct(1.050, 30.0))
+
+
+def test_display_unit_is_independent_of_grainfather_unit(tmp_path):
+    with make_client(tmp_path, unit="P") as client:
+        config = client.get("/api/config").json()
+        assert config["display_unit"] == "SG" and config["grainfather_unit"] == "P"
+        assert client.put("/api/settings", json={"display_unit": "X"}).status_code == 422
+        resp = client.put("/api/settings", json={"display_unit": "P"}).json()
+        assert resp["display_unit"] == "P" and resp["grainfather_unit"] == "P"
+        client.put("/api/settings", json={"grainfather_unit": "SG"})
+    with make_client(tmp_path, unit="P") as client:                              # persisted
+        config = client.get("/api/config").json()
+        assert config["display_unit"] == "P" and config["grainfather_unit"] == "SG"
 
 
 def test_throttle_after_restart_counts_manual_send(tmp_path):

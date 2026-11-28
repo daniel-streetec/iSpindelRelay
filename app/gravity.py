@@ -6,9 +6,11 @@ import logging
 import operator
 from dataclasses import dataclass
 from decimal import Decimal
-from typing import Any, Callable
+from statistics import median
+from typing import TYPE_CHECKING, Any, Callable
 
-from .db import Database
+if TYPE_CHECKING:   # db.py imports the helpers below
+    from .db import Database
 
 log = logging.getLogger("ispindel.gravity")
 
@@ -16,6 +18,9 @@ MAX_FORMULA_CHARS = 500
 # Same variable names as the iSpindel firmware formula (tilt in degrees, temp in device units).
 VARIABLES = ("tilt", "temp")
 UNITS = ("SG", "P")
+# Hydrometer temperature correction: reference temperature; smoothing window (readings) for OG/ABV.
+REFERENCE_TEMP_C = 20.0
+SMOOTH_WINDOW = 5
 # Where the forwarded gravity comes from: the iSpindel's own value or the relay's formula.
 MODES = ("device", "formula")
 MAX_CALIBRATION_POINTS = 50
@@ -91,6 +96,40 @@ def plato_to_sg(plato: float) -> float:
     return 1 + plato / (258.6 - plato / 258.2 * 227.1)
 
 
+def _to_fahrenheit(temp: float, units: str | None) -> float:
+    units = (units or "C").upper()
+    if units == "F":
+        return temp
+    if units == "K":
+        temp -= 273.15
+    return temp * 9 / 5 + 32
+
+
+def _hydrometer_factor(temp_f: float) -> float:
+    return (1.00130346 - 0.000134722124 * temp_f + 0.00000204052596 * temp_f ** 2
+            - 0.00000000232820948 * temp_f ** 3)
+
+
+def temp_correct(sg: float, temp: float | None, units: str | None = "C") -> float:
+    """SG corrected to REFERENCE_TEMP_C with the standard hydrometer polynomial (T in °F).
+
+    Missing units count as °C; without a temperature the value is returned unchanged."""
+    if temp is None:
+        return sg
+    reference = _to_fahrenheit(REFERENCE_TEMP_C, "C")
+    return sg * _hydrometer_factor(_to_fahrenheit(temp, units)) / _hydrometer_factor(reference)
+
+
+def rolling_median(values: list[float], window: int = SMOOTH_WINDOW) -> list[float]:
+    """Trailing median over `window` values; empty if there are fewer values than that."""
+    return [median(values[i - window + 1:i + 1]) for i in range(window - 1, len(values))]
+
+
+def abv(og: float, sg: float) -> float:
+    """Alcohol in % vol from original and current SG (more accurate than 131.25 * ΔSG at high gravity)."""
+    return max(0.0, 76.08 * (og - sg) / (1.775 - og) * sg / 0.794)
+
+
 def fit_polynomial(points: list[tuple[float, float]], degree: int) -> list[float]:
     """Least-squares polynomial through (tilt, sg) points; returns coefficients c0..c<degree>."""
     if not 1 <= degree <= 3:
@@ -136,13 +175,17 @@ class Converted:
 class GravityPolicy:
     """Gravity source (iSpindel value or own formula) and Grainfather unit. Persisted in the DB like ForwardPolicy."""
 
-    def __init__(self, db: Database, formula: str, unit: str) -> None:
+    def __init__(self, db: "Database", formula: str, unit: str) -> None:
         self._db = db
         stored = db.get_settings()
         self.unit = stored.get("grainfather_unit", unit.upper())
         if self.unit not in UNITS:
             log.warning("Unknown GRAINFATHER_UNIT %r, using SG", self.unit)
             self.unit = "SG"
+        # Unit the dashboard shows gravity in; independent of what Grainfather gets.
+        self.display_unit = stored.get("display_unit", "SG")
+        if self.display_unit not in UNITS:
+            self.display_unit = "SG"
         self.formula_text = ""
         self._formula: Formula | None = None
         try:
@@ -164,11 +207,13 @@ class GravityPolicy:
         self.formula_text = text
 
     def as_dict(self) -> dict:
-        return {"gravity_mode": self.mode, "gravity_formula": self.formula_text, "grainfather_unit": self.unit}
+        return {"gravity_mode": self.mode, "gravity_formula": self.formula_text, "grainfather_unit": self.unit,
+                "display_unit": self.display_unit}
 
-    def update(self, formula: str | None, unit: str | None, mode: str | None = None) -> None:
+    def update(self, formula: str | None, unit: str | None, mode: str | None = None,
+               display_unit: str | None = None) -> None:
         """Raises ValueError for an invalid formula, unit or mode; nothing is changed then."""
-        if unit is not None and unit not in UNITS:
+        if any(u is not None and u not in UNITS for u in (unit, display_unit)):
             raise ValueError(f"Einheit muss eine von {', '.join(UNITS)} sein")
         if mode is not None and mode not in MODES:
             raise ValueError(f"Modus muss einer von {', '.join(MODES)} sein")
@@ -186,6 +231,9 @@ class GravityPolicy:
         if mode is not None:
             self.mode = mode
             self._db.set_setting("gravity_mode", mode)
+        if display_unit is not None:
+            self.display_unit = display_unit
+            self._db.set_setting("display_unit", display_unit)
 
     def set_calibration(self, points: list[dict]) -> None:
         self.calibration = points
