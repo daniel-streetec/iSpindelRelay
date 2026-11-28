@@ -392,6 +392,13 @@ function fmtDuration(seconds) {
   if (seconds < 7200) return `${Math.round(seconds / 60)} min`;
   return `${(seconds / 3600).toLocaleString("de-DE", { maximumFractionDigits: 1 })} h`;
 }
+// Feedback messages that the regular re-renders (SSE, timers) must leave standing for a while.
+const flashes = {};
+function setFlash(id, html, rerender, ms = 6000) {
+  clearTimeout(flashes[id]?.timer);
+  flashes[id] = { html, until: Date.now() + ms, timer: setTimeout(rerender, ms + 50) };
+}
+const flashing = (id) => flashes[id]?.until > Date.now() ? flashes[id].html : null;
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const band = (rssi) => BANDS.find((b) => rssi >= b.min);
 
@@ -515,9 +522,10 @@ function renderTiles() {
   const rs = state.readings;
   const last = rs[rs.length - 1];
   if (!last) {
-    for (const id of ["tRssi", "tLast", "tRange", "tLoss", "tFwd"]) $(id).textContent = "–";
+    for (const id of ["tRssi", "tLast", "tRange", "tLoss"]) $(id).textContent = "–";
     $("tRssiQ").innerHTML = $("tLastSub").innerHTML = $("tLossSub").innerHTML = "&nbsp;";
-    $("tFwdSub").textContent = state.config.forwarding ? state.config.grainfather_url : "Weiterleitung deaktiviert";
+    $("tRangeSub").textContent = "min / Ø / max";
+    renderForward();
     return;
   }
   $("tRssi").innerHTML = last.rssi == null ? "–" : `${last.rssi} <small>dBm</small>`;
@@ -529,6 +537,9 @@ function renderTiles() {
     const avg = rssis.reduce((a, b) => a + b, 0) / rssis.length;
     $("tRange").innerHTML = `${Math.min(...rssis)} / ${Math.round(avg)} / ${Math.max(...rssis)}`;
     $("tRangeSub").textContent = `min / Ø / max · ${rssis.length} Werte`;
+  } else {
+    $("tRange").textContent = "–";
+    $("tRangeSub").textContent = "min / Ø / max";
   }
 
   const { gaps, expected, received } = findGaps(rs);
@@ -570,7 +581,9 @@ function renderForward() {
     parts.push(wait > 0 ? `nächste Sendung frühestens in ${fmtDuration(wait)}` : "nächster Empfang wird gesendet");
   }
   if (sent.length) parts.push(`${ok} / ${sent.length} erfolgreich im Zeitraum`);
-  $("tFwdSub").textContent = parts.join(" · ");
+  const msg = flashing("tFwdSub");
+  if (msg) $("tFwdSub").innerHTML = msg;
+  else $("tFwdSub").textContent = parts.join(" · ");
 }
 
 // Grainfather may reject data that arrives more often than every 15 min, so ask once in that case.
@@ -585,7 +598,8 @@ async function sendNow(btn) {
     if (i >= 0) state.readings[i] = row;
     renderTiles(); renderTable(row.id);
   } catch (err) {
-    $("tFwdSub").innerHTML = statusBadge("bad", "var(--critical)", err.message);
+    setFlash("tFwdSub", statusBadge("bad", "var(--critical)", `Senden fehlgeschlagen: ${err.message}`), renderForward);
+    renderForward();
   } finally {
     btn.disabled = false;
   }
@@ -598,8 +612,9 @@ async function saveSettings(patch) {
     Object.assign(state.config, await res.json());
   } catch (err) {
     console.error("Einstellungen speichern fehlgeschlagen", err);
+    setFlash("tFwdSub", statusBadge("bad", "var(--critical)", `Speichern fehlgeschlagen: ${err.message}`), renderForward);
   }
-  renderForward();
+  renderForward();   // controls show the server state again
 }
 
 function renderLastSeen() {
@@ -825,14 +840,18 @@ function renderGravity() {
 }
 
 // Preview the formula being edited against the newest reading.
-function updateGravityInfo(error, prefix = "") {
+function updateGravityInfo(error) {
   const info = $("gravInfo"), formula = $("gravFormula").value.trim(), c = state.config;
   const last = state.readings[state.readings.length - 1];
-  $("gravSave").disabled = formula === (c.gravity_formula ?? "") && $("gravUnit").value === (c.grainfather_unit ?? "SG")
+  const unchanged = formula === (c.gravity_formula ?? "") && $("gravUnit").value === (c.grainfather_unit ?? "SG")
     && gravMode === (c.gravity_mode ?? "device");
+  $("gravSave").disabled = unchanged;
   $("gravFormula").setAttribute("aria-invalid", String(Boolean(error)));
   clearTimeout(previewTimer);
   if (error) { info.innerHTML = statusBadge("bad", "var(--critical)", error); return; }
+  // A recent "saved"/"applied" message, otherwise a lasting hint while there are unsaved changes.
+  const msg = flashing("gravInfo") ?? (gravityDirty && !unchanged ? statusBadge("warn", "var(--warning)", "noch nicht gespeichert") : null);
+  const prefix = msg ? msg + " · " : "";
   const unitText = $("gravUnit").value === "SG" ? "Grainfather bekommt SG (Name mit „,SG“)" : "Grainfather bekommt °Plato";
   if (!last || last.angle == null) { info.innerHTML = prefix + esc(unitText); return; }
   if (gravMode === "device" || !formula) {
@@ -863,8 +882,8 @@ async function saveGravity() {
   if (!res.ok) return updateGravityInfo(typeof data.detail === "string" ? data.detail : `Speichern fehlgeschlagen (HTTP ${res.status})`);
   Object.assign(state.config, data);
   gravityDirty = false;
+  setFlash("gravInfo", statusBadge("good", "var(--good)", "gespeichert – gilt ab dem nächsten Empfang"), () => updateGravityInfo());
   renderGravity();
-  updateGravityInfo(null, statusBadge("good", "var(--good)", "gespeichert – gilt ab dem nächsten Empfang") + " · ");
 }
 
 // ---------- calibration (optional helper that only fills the formula field) ----------
@@ -1167,6 +1186,7 @@ function connectEvents() {
     if (name !== state.device || !inView(r)) return;
     state.readings.push(r);
     renderTiles(); renderChart(); renderTable(r.id);
+    updateGravityInfo();   // the preview uses the newest angle
   });
   es.addEventListener("reload", async (ev) => {
     applyBatches(JSON.parse(ev.data));
@@ -1257,7 +1277,8 @@ $("calApply").addEventListener("click", () => {
   $("gravFormula").value = calFit.formula;
   gravityDirty = true;
   setGravMode("formula");
-  updateGravityInfo(null, statusBadge("warn", "var(--warning)", "übernommen – noch nicht gespeichert") + " · ");
+  setFlash("gravInfo", statusBadge("warn", "var(--warning)", "übernommen – noch nicht gespeichert"), () => updateGravityInfo());
+  updateGravityInfo();
   $("gravCard").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 setInterval(() => { renderLastSeen(); renderForward(); }, 5000);
