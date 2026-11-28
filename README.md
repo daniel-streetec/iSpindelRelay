@@ -88,8 +88,10 @@ gesendete JSON-Body (in der Tabelle per Klick sichtbar).
 ## Sude & Archiv
 
 - **Laufender Sud**: neue Messwerte werden automatisch diesem Sud zugeordnet.
-- **Auswahl** (Zeitraum, optional nur das gewählte Gerät, innerhalb der aktuellen Ansicht) lässt sich einem neuen oder
-  bestehenden Sud **zuordnen** (optional gleich **archivieren**) oder **löschen**. Löschen braucht einen zweiten Klick.
+- **Zeitraum wählen** (von/bis, optional nur das gewählte Gerät, innerhalb der aktuellen Ansicht): die Auswahl lässt
+  sich einem neuen oder bestehenden Sud **zuordnen** (optional gleich **archivieren**, standardmäßig aus) oder
+  **löschen**. Vor dem Löschen wird der genaue Umfang (Anzahl, Ansicht, Gerät, Zeitraum) angezeigt und muss bestätigt
+  werden. Ohne Zeitgrenzen oder für alle Geräte muss zusätzlich die Anzahl eingetippt werden.
 - **Archivierte** Sude sind in der Ansicht „Aktuell“ ausgeblendet und über das Ansicht-Menü weiterhin einzeln abrufbar.
   *Wiederherstellen* holt sie zurück in die normale Ansicht.
 - Einen Sud **auflösen** löscht nur den Sud, die Messwerte bleiben ohne Zuordnung erhalten. *Mit Daten löschen*

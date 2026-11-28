@@ -113,6 +113,13 @@ button:disabled { opacity: .5; cursor: default; }
 .batch-row input[type=text] { width: 180px; }
 .batch-row label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
 .batch-info { color: var(--text-2); font-size: 13px; margin: -4px 0 12px; font-variant-numeric: tabular-nums; }
+.batch-row .push { margin-left: auto; }
+.batch-info.msg { margin-top: 0; }
+input[aria-invalid="true"] { border-color: var(--critical) !important; }
+.field-err { color: var(--critical); font-size: 12px; }
+.confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -2px 0 12px; padding: 8px 10px; font-size: 13px;
+  border: 1px solid var(--critical); border-radius: 8px; background: color-mix(in srgb, var(--critical) 6%, transparent); }
+.confirm input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
 button.danger { color: var(--critical); }
 button.danger[data-armed] { background: var(--critical); color: var(--surface); border-color: var(--critical); }
 .actions { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -237,13 +244,15 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
           <tbody id="calRows"></tbody>
         </table>
       </div>
-      <form class="batch-row" id="calAdd" style="margin-top:10px">
-        <input type="number" id="calTilt" step="0.01" min="0" max="90" placeholder="Winkel °" aria-label="Winkel" style="width:100px">
+      <form class="batch-row" id="calAdd" style="margin-top:10px" novalidate>
+        <input type="number" id="calTilt" step="0.01" min="0" max="90" placeholder="Winkel °" aria-label="Winkel" aria-describedby="calTiltErr" style="width:100px">
         <button type="button" id="calLast" title="Winkel des letzten Empfangs">letzter Winkel</button>
-        <input type="number" id="calValue" step="0.0001" min="0" placeholder="Referenz" aria-label="Referenzwert" style="width:100px">
+        <input type="number" id="calValue" step="0.0001" min="0" placeholder="Referenz" aria-label="Referenzwert" aria-describedby="calValueErr" style="width:100px">
         <select id="calUnit" aria-label="Einheit Referenz"><option value="SG">SG</option><option value="P">°P / Brix</option></select>
         <input type="text" id="calNote" maxlength="100" placeholder="Notiz (optional)" aria-label="Notiz">
         <button type="submit">Punkt hinzufügen</button>
+        <span class="field-err" id="calTiltErr" hidden></span>
+        <span class="field-err" id="calValueErr" hidden></span>
       </form>
       <div class="batch-row">
         <label>Polynom <select id="calDegree" aria-label="Grad"><option value="1">1. Grades</option><option value="2" selected>2. Grades</option><option value="3">3. Grades</option></select></label>
@@ -297,32 +306,44 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       <span class="hint">archivierte Sude sind in der Ansicht „Aktuell“ ausgeblendet und lassen sich jederzeit wiederherstellen oder einzeln ansehen</span>
     </div>
 
-    <div class="batch-row">
+    <form class="batch-row" id="newBatchForm" novalidate>
       <b>Laufender Sud</b>
       <select id="curBatch" aria-label="Laufender Sud"></select>
-      <input type="text" id="newBatchName" placeholder="Name, z. B. IPA #3" maxlength="100" aria-label="Name neuer Sud">
-      <button id="newBatch">Neuen Sud starten</button>
+      <input type="text" id="newBatchName" placeholder="Name, z. B. IPA #3" maxlength="100" aria-label="Name neuer Sud" aria-describedby="newBatchNameErr">
+      <button type="submit" id="newBatch">Neuen Sud starten</button>
+      <span class="field-err" id="newBatchNameErr" hidden></span>
       <span class="muted">neue Messwerte werden dem laufenden Sud zugeordnet</span>
-    </div>
+    </form>
+    <div class="batch-info msg" id="curMsg" role="status" hidden></div>
 
     <div class="batch-row">
-      <b>Auswahl</b>
+      <b>Zeitraum wählen</b>
       <label>von <input type="datetime-local" id="selFrom" step="1"></label>
       <label>bis <input type="datetime-local" id="selTo" step="1"></label>
-      <button id="selChart" title="Zeitraum des Diagramms übernehmen">= Diagramm</button>
-      <button id="selClear" title="ohne Zeitgrenzen">alles</button>
+      <button type="button" id="selChart">Zeitraum aus Diagramm</button>
+      <button type="button" id="selClear">Zeitgrenzen entfernen</button>
       <label><input type="checkbox" id="selDevice" checked> nur <span id="selDeviceName">Gerät</span></label>
     </div>
-    <div class="batch-info" id="selInfo">&nbsp;</div>
+    <div class="batch-info" id="selInfo" role="status">&nbsp;</div>
 
-    <div class="batch-row">
-      <b>Auswahl …</b>
+    <form class="batch-row" id="assignForm" novalidate>
+      <b>Mit Auswahl:</b>
       <select id="assignTarget" aria-label="Ziel-Sud"></select>
-      <input type="text" id="assignName" placeholder="Name neuer Sud" maxlength="100" aria-label="Name neuer Sud">
-      <label><input type="checkbox" id="assignArchive" checked> archivieren</label>
-      <button id="assignBtn">Zuordnen</button>
-      <button id="deleteSel" class="danger">Auswahl löschen</button>
+      <input type="text" id="assignName" placeholder="Name neuer Sud" maxlength="100" aria-label="Name neuer Sud" aria-describedby="assignNameErr">
+      <label><input type="checkbox" id="assignArchive"> archivieren</label>
+      <button type="submit" id="assignBtn">Zuordnen</button>
+      <span class="field-err" id="assignNameErr" hidden></span>
+      <span id="assignHint" hidden></span>
+      <button type="button" id="deleteSel" class="danger push">Auswahl löschen…</button>
+    </form>
+    <div class="confirm" id="delConfirm" hidden>
+      <span id="delText"></span>
+      <label id="delTypeWrap">zur Bestätigung die Anzahl eintippen
+        <input type="text" id="delType" inputmode="numeric" autocomplete="off" style="width:90px"></label>
+      <button type="button" class="danger" id="delGo">endgültig löschen</button>
+      <button type="button" id="delCancel">abbrechen</button>
     </div>
+    <div class="batch-info msg" id="assignMsg" role="status" hidden></div>
 
     <div class="table-wrap">
       <table>
@@ -331,6 +352,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       </table>
     </div>
     <div class="empty" id="noBatches" hidden>Noch keine Sude angelegt.</div>
+    <div class="batch-info msg" id="batchMsg" role="status" hidden></div>
   </section>
 </main>
 
@@ -383,6 +405,8 @@ const fmtNum = (v, d) => v == null ? "–" : Number(v).toLocaleString("de-DE", {
 const fmtUnit = (v, d, unit) => v == null ? "–" : `${fmtNum(v, d)} ${unit}`;
 const tempUnit = (r) => r?.temp_units === "K" ? "K" : `°${r?.temp_units ?? ""}`;
 const fmtTime = (ts) => new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
+// With year, for brew periods and selections that can reach back into earlier years.
+const fmtDate = (ts) => new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" });
 function fmtAgo(seconds) {
   if (seconds < 60) return `${Math.round(seconds)} s`;
   if (seconds < 3600) return `${Math.floor(seconds / 60)} min`;
@@ -974,22 +998,62 @@ async function postJSON(url, body, method = "POST") {
   return data;
 }
 
-let selSeq = 0, selCount = 0;
+// Human-readable scope of the selection; "broad" ones (no time bounds or all devices) need an extra confirmation.
+function selectionScope(sel = selection()) {
+  const view = state.view === "all" ? "Alle Daten" : batchView() ? `Sud „${batchName(state.view)}“` : "Ansicht „Aktuell“";
+  const device = sel.device ? `Gerät „${sel.device}“` : "alle Geräte";   // an empty name selects all devices server-side
+  const time = sel.since == null && sel.until == null ? "ohne Zeitgrenze"
+    : sel.since == null ? `bis ${fmtDate(sel.until)}` : sel.until == null ? `ab ${fmtDate(sel.since)}`
+    : `${fmtDate(sel.since)} – ${fmtDate(sel.until)}`;
+  return { text: `${view} · ${device} · ${time}`, broad: !sel.device || (sel.since == null && sel.until == null) };
+}
+
+let selSeq = 0, selCount = 0, selLast = null;
 async function updateSelection() {
   $("selDeviceName").textContent = state.device || "(ohne Namen)";
-  const viewText = state.view === "all" ? "in allen Daten" : batchView() ? `im Sud „${batchName(state.view)}“` : "in der Ansicht „Aktuell“";
+  hideDeleteConfirm();
+  const scope = selectionScope();
   const seq = ++selSeq;
   try {
     const c = await postJSON("/api/selection/count", selection());
     if (seq !== selSeq) return;
-    selCount = c.count;
+    selCount = c.count; selLast = c.last;
     $("selInfo").innerHTML = c.count
-      ? `<b>${c.count.toLocaleString("de-DE")}</b> Datensätze ${viewText} · ${fmtTime(c.first)} – ${fmtTime(c.last)}`
-      : `keine Datensätze ${viewText} in der Auswahl`;
+      ? `${esc(scope.text)}: <b>${c.count.toLocaleString("de-DE")}</b> Datensätze <span class="muted">(${fmtDate(c.first)} – ${fmtDate(c.last)})</span>`
+      : `${esc(scope.text)}: keine Datensätze`;
     $("assignBtn").disabled = $("deleteSel").disabled = !c.count;
   } catch (err) {
     $("selInfo").innerHTML = statusBadge("bad", "var(--critical)", err.message);
   }
+}
+
+function showMsg(id, html) {
+  $(id).innerHTML = html ?? "";
+  $(id).hidden = !html;
+}
+
+// Mark an input as invalid with a message next to it (or clear it with an empty message).
+function fieldError(id, msg) {
+  const input = $(id), err = $(id + "Err");
+  input.setAttribute("aria-invalid", String(Boolean(msg)));
+  err.textContent = msg ?? "";
+  err.hidden = !msg;
+  if (msg) input.focus();
+  return !msg;
+}
+
+// Deleting a selection: show the exact scope; broad selections additionally require typing the count.
+function showDeleteConfirm() {
+  const scope = selectionScope();
+  $("delText").innerHTML = `<b>${selCount.toLocaleString("de-DE")}</b> Datensätze · ${esc(scope.text)} endgültig löschen?`;
+  $("delTypeWrap").hidden = !scope.broad;
+  $("delType").value = "";
+  $("delGo").disabled = scope.broad;
+  $("delConfirm").hidden = false;
+  (scope.broad ? $("delType") : $("delCancel")).focus();
+}
+function hideDeleteConfirm() {
+  $("delConfirm").hidden = true;
 }
 
 function renderBatches() {
@@ -1023,7 +1087,7 @@ function renderBatches() {
 }
 
 const viewLabel = (b) => `${b.name} (${b.count.toLocaleString("de-DE")})${b.archived ? " · archiviert" : ""}`;
-const batchSpan = (b) => b.first ? `${fmtTime(b.first)} – ${fmtTime(b.last)}` : '<span class="muted">noch keine Daten</span>';
+const batchSpan = (b) => b.first ? `${fmtDate(b.first)} – ${fmtDate(b.last)}` : '<span class="muted">noch keine Daten</span>';
 
 // Live update of one brew: only the counter/period cells and labels change, so a running
 // rename, an armed delete button or an open dropdown is left alone.
@@ -1040,7 +1104,11 @@ function updateBatchRow(b) {
 function syncAssignForm() {
   const t = $("assignTarget").value;
   $("assignName").hidden = t !== "new";
+  if (t !== "new") fieldError("assignName", "");
   $("assignArchive").parentElement.hidden = t === "none";
+  const endsCurrent = t !== "none" && t !== "new" && Number(t) === state.currentBatch && $("assignArchive").checked;
+  $("assignHint").hidden = !endsCurrent;
+  $("assignHint").innerHTML = endsCurrent ? statusBadge("warn", "var(--warning)", "beendet den laufenden Sud") : "";
 }
 
 // Destructive buttons need a second click within 4 s.
@@ -1053,7 +1121,9 @@ function confirmed(btn, question) {
   return false;
 }
 
-async function batchAction(fn) {
+// Run a brew/selection request and reload; errors are shown in msgId, next to the control that triggered it.
+async function batchAction(fn, msgId) {
+  showMsg(msgId, "");
   try {
     const data = await fn();
     if (data?.batches) applyBatches(data);
@@ -1061,7 +1131,7 @@ async function batchAction(fn) {
     await loadReadings();
     return data;
   } catch (err) {
-    $("selInfo").innerHTML = statusBadge("bad", "var(--critical)", err.message);
+    showMsg(msgId, statusBadge("bad", "var(--critical)", err.message));
   }
 }
 
@@ -1075,13 +1145,15 @@ $("view").addEventListener("change", (ev) => {
 $("curBatch").addEventListener("change", (ev) => {
   const id = ev.target.value;
   batchAction(() => id ? postJSON(`/api/batches/${id}`, { current: true }, "PATCH")
-    : state.currentBatch != null ? postJSON(`/api/batches/${state.currentBatch}`, { current: false }, "PATCH") : null);
+    : state.currentBatch != null ? postJSON(`/api/batches/${state.currentBatch}`, { current: false }, "PATCH") : null, "curMsg");
 });
-$("newBatch").addEventListener("click", () => {
+$("newBatchForm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
   const name = $("newBatchName").value.trim();
-  if (!name) return $("newBatchName").focus();
-  batchAction(async () => { const d = await postJSON("/api/batches", { name, current: true }); $("newBatchName").value = ""; return d; });
+  if (!fieldError("newBatchName", name ? "" : "Bitte einen Namen für den Sud eingeben")) return;
+  batchAction(async () => { const d = await postJSON("/api/batches", { name, current: true }); $("newBatchName").value = ""; return d; }, "curMsg");
 });
+for (const id of ["newBatchName", "assignName", "calTilt", "calValue"]) $(id).addEventListener("input", () => fieldError(id, ""));
 for (const id of ["selFrom", "selTo", "selDevice"]) $(id).addEventListener("change", updateSelection);
 $("selChart").addEventListener("click", () => {
   if (!chartGeom) return;
@@ -1091,23 +1163,36 @@ $("selChart").addEventListener("click", () => {
 });
 $("selClear").addEventListener("click", () => { $("selFrom").value = $("selTo").value = ""; updateSelection(); });
 $("assignTarget").addEventListener("change", syncAssignForm);
-$("assignBtn").addEventListener("click", () => {
+$("assignArchive").addEventListener("change", syncAssignForm);
+$("assignForm").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  if ($("assignBtn").disabled) return;
   const t = $("assignTarget").value, body = { ...selection() };
   if (t === "new") {
     body.new_batch_name = $("assignName").value.trim();
-    if (!body.new_batch_name) return $("assignName").focus();
+    if (!fieldError("assignName", body.new_batch_name ? "" : "Bitte einen Namen für den neuen Sud eingeben")) return;
   } else if (t !== "none") body.batch_id = Number(t);
   body.archive = t !== "none" && $("assignArchive").checked;
   batchAction(async () => {
     const d = await postJSON("/api/selection/assign", body);
     $("assignName").value = "";
     return d;
-  }).then((d) => d && $("selInfo").insertAdjacentHTML("afterbegin",
-    statusBadge("good", "var(--good)", `${d.moved.toLocaleString("de-DE")} Datensätze ${d.batch_id == null ? "ohne Zuordnung" : `→ „${batchName(d.batch_id)}“`}`) + " · "));
+  }, "assignMsg").then((d) => d && showMsg("assignMsg",
+    statusBadge("good", "var(--good)", `${d.moved.toLocaleString("de-DE")} Datensätze ${d.batch_id == null ? "ohne Zuordnung" : `→ „${batchName(d.batch_id)}“`}`)));
 });
-$("deleteSel").addEventListener("click", (ev) => {
-  if (!confirmed(ev.currentTarget, `Wirklich ${selCount.toLocaleString("de-DE")} löschen?`)) return;
-  batchAction(() => postJSON("/api/selection/delete", selection()));
+$("deleteSel").addEventListener("click", () => { if (selCount) showDeleteConfirm(); });
+$("delCancel").addEventListener("click", () => { hideDeleteConfirm(); $("deleteSel").focus(); });
+$("delType").addEventListener("input", (ev) => {
+  $("delGo").disabled = ev.target.value.replace(/[\s.]/g, "") !== String(selCount);
+});
+$("delType").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !$("delGo").disabled) $("delGo").click(); });
+$("delGo").addEventListener("click", () => {
+  // Readings arriving after the count was shown are not part of what was confirmed.
+  const sel = selection();
+  if (sel.until == null && selLast != null) sel.until = selLast;
+  hideDeleteConfirm();
+  batchAction(() => postJSON("/api/selection/delete", sel), "assignMsg").then((d) => d && showMsg("assignMsg",
+    statusBadge("good", "var(--good)", `${d.deleted.toLocaleString("de-DE")} Datensätze gelöscht`)));
 });
 $("batchRows").addEventListener("click", (ev) => {
   const btn = ev.target.closest("button"); if (!btn) return;
@@ -1117,9 +1202,9 @@ $("batchRows").addEventListener("click", (ev) => {
       state.view = id; savePref("view", id); renderViewSelect(); loadReadings();
       document.querySelector("header").scrollIntoView({ behavior: "smooth" });
       return;
-    case "archive": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: true }, "PATCH"));
-    case "restore": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: false }, "PATCH"));
-    case "current": return batchAction(() => postJSON(`/api/batches/${id}`, { current: true }, "PATCH"));
+    case "archive": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: true }, "PATCH"), "batchMsg");
+    case "restore": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: false }, "PATCH"), "batchMsg");
+    case "current": return batchAction(() => postJSON(`/api/batches/${id}`, { current: true }, "PATCH"), "batchMsg");
     case "rename": {
       const td = btn.closest("tr").firstElementChild;
       td.innerHTML = `<input type="text" maxlength="100" value="${esc(b.name)}" aria-label="Neuer Name" style="width:160px">`;
@@ -1131,7 +1216,7 @@ $("batchRows").addEventListener("click", (ev) => {
         if (finished) return;
         finished = true;
         const name = input.value.trim();
-        if (save && name && name !== b.name) batchAction(() => postJSON(`/api/batches/${id}`, { name }, "PATCH"));
+        if (save && name && name !== b.name) batchAction(() => postJSON(`/api/batches/${id}`, { name }, "PATCH"), "batchMsg");
         else renderBatches();
       };
       input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); });
@@ -1139,11 +1224,11 @@ $("batchRows").addEventListener("click", (ev) => {
       return;
     }
     case "dissolve":
-      if (confirmed(btn, "Sicher? Daten bleiben")) batchAction(() => postJSON(`/api/batches/${id}`, undefined, "DELETE"));
+      if (confirmed(btn, "Sicher? Daten bleiben")) batchAction(() => postJSON(`/api/batches/${id}`, undefined, "DELETE"), "batchMsg");
       return;
     case "purge":
       if (confirmed(btn, `${b.count.toLocaleString("de-DE")} Datensätze löschen?`))
-        batchAction(() => postJSON(`/api/batches/${id}?with_readings=true`, undefined, "DELETE"));
+        batchAction(() => postJSON(`/api/batches/${id}?with_readings=true`, undefined, "DELETE"), "batchMsg");
       return;
   }
 });
@@ -1268,8 +1353,8 @@ $("gravMode").addEventListener("click", (ev) => {
 $("calAdd").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const tilt = Number($("calTilt").value), value = Number($("calValue").value);
-  if (!$("calTilt").value || !(tilt >= 0 && tilt <= 90)) return $("calTilt").focus();
-  if (!$("calValue").value || !(value > 0)) return $("calValue").focus();
+  if (!fieldError("calTilt", $("calTilt").value && tilt >= 0 && tilt <= 90 ? "" : "Winkel im Bereich 0–90° eingeben")) return;
+  if (!fieldError("calValue", $("calValue").value && value > 0 ? "" : "Referenzwert größer als 0 eingeben (SG oder °P)")) return;
   calPoints.push({ tilt, value, unit: $("calUnit").value, note: $("calNote").value.trim() });
   calPoints.sort((a, b) => a.tilt - b.tilt);
   $("calTilt").value = $("calValue").value = $("calNote").value = "";
