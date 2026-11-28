@@ -443,7 +443,8 @@ def create_app(settings: Settings | None = None,
                     try:
                         yield await asyncio.wait_for(queue.get(), SSE_KEEPALIVE_SECONDS)
                     except asyncio.TimeoutError:
-                        yield ": keepalive\n\n"
+                        # A real event, not a comment: the client uses it to detect dead connections.
+                        yield f"event: ping\ndata: {json.dumps({'t': time.time()})}\n\n"
             finally:
                 broker.unsubscribe(queue)
 

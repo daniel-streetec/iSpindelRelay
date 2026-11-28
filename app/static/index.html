@@ -72,6 +72,9 @@ h2 { font-size: 15px; margin: 0; font-weight: 600; }
 .live { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
 .live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
 .live.on .dot { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent); }
+.live.warn .dot { background: var(--warning); }
+.banner { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: -4px 0 16px; padding: 8px 12px; font-size: 13px;
+  border: 1px solid var(--warning-ink); border-radius: 8px; background: color-mix(in srgb, var(--warning) 12%, var(--surface)); }
 .view-badge { font-size: 12px; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; background: var(--surface); }
 .spacer { flex: 1; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
@@ -207,6 +210,10 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       <a class="btn" id="csv" href="/api/readings.csv">CSV</a>
     </div>
   </header>
+  <div class="banner" id="banner" role="alert" hidden>
+    <span id="bannerText"></span>
+    <button type="button" id="bannerRetry">erneut versuchen</button>
+  </div>
 
   <section class="tiles">
     <div class="tile">
@@ -496,10 +503,31 @@ function fwdBadge(r) {
 }
 
 // ---------- data ----------
-async function getJSON(url) {
-  const res = await fetch(url);
+// Every request gets a timeout: a hanging server (or a browser out of connections) must end in a
+// message, not in a page that stays at "verbinde…".
+const TIMEOUT_MS = 10000;
+function withTimeout(signal) {
+  const t = AbortSignal.timeout(TIMEOUT_MS);
+  return signal ? AbortSignal.any([signal, t]) : t;
+}
+const errorText = (err) => err?.name === "TimeoutError" ? "Server antwortet nicht"
+  : err?.name === "TypeError" ? "keine Verbindung zum Server"   // fetch() network error
+  : err?.message ?? String(err);
+async function getJSON(url, signal) {
+  const res = await fetch(url, { signal: withTimeout(signal) });
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
+}
+
+function showBanner(text) {
+  $("bannerText").textContent = text;
+  $("banner").hidden = false;
+  setLive("warn", "Fehler beim Laden");
+}
+function hideBanner() {
+  if ($("banner").hidden) return;
+  $("banner").hidden = true;
+  if (es?.readyState === EventSource.OPEN) setLive("on", "live");
 }
 
 // Readings without a name (non-JSON posts, misconfigured devices) form their own device. Its key must
@@ -586,10 +614,36 @@ function renderViewSelect() {
 // Viewing a brew that is not running: nothing new is expected there.
 const historic = () => batchView() && state.view !== state.currentBatch;
 
+// Only the newest request may update the page: a slow "Alles" response must not overwrite a later "6 h".
+// Live events that arrive meanwhile are buffered and merged into the result (by id). Returns false on error.
+let loadSeq = 0, loadCtl = null, liveBuffer = null;
 async function loadReadings() {
+  const seq = ++loadSeq;
+  loadCtl?.abort();
+  const ctl = loadCtl = new AbortController();
+  liveBuffer = [];
   const params = new URLSearchParams({ hours: batchView() ? 0 : state.hours, view: state.view });
   if (state.device) params.set("device", state.device);
-  state.readings = await getJSON("/api/readings?" + params + "&limit=" + READINGS_LIMIT);
+  let rows;
+  try {
+    rows = await getJSON("/api/readings?" + params + "&limit=" + READINGS_LIMIT, ctl.signal);
+  } catch (err) {
+    if (seq !== loadSeq) return false;   // superseded (and aborted) by a newer request
+    liveBuffer = null;
+    console.error(err);
+    showBanner(`Daten konnten nicht geladen werden: ${errorText(err)}`);
+    return false;
+  }
+  if (seq !== loadSeq) return false;
+  const byId = new Map(rows.map((r, i) => [r.id, i]));
+  for (const r of liveBuffer) {
+    if (byId.has(r.id)) rows[byId.get(r.id)] = r;
+    else if (matchesDevice(r) && inView(r)) { byId.set(r.id, rows.length); rows.push(r); }
+  }
+  liveBuffer = null;
+  state.readings = rows;
+  pruneWindow();
+  hideBanner();
   $("csv").href = "/api/readings.csv?" + params;
   const truncated = state.readings.length >= READINGS_LIMIT;
   $("chartLimit").hidden = !truncated;
@@ -597,6 +651,7 @@ async function loadReadings() {
     `nur die neuesten ${READINGS_LIMIT.toLocaleString("de-DE")} Datensätze geladen – vollständig per CSV`) : "";
   renderAll();
   updateSelection();
+  return true;
 }
 
 // Live readings are appended, so drop the ones that slid out of the time window. Returns true if any were dropped.
@@ -1102,7 +1157,8 @@ function selection() {
 }
 
 async function postJSON(url, body, method = "POST") {
-  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+    signal: withTimeout() }).catch((err) => { throw new Error(errorText(err)); });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${res.status}`);
   return data;
@@ -1353,8 +1409,9 @@ $("batchRows").addEventListener("click", (ev) => {
 });
 
 // ---------- live updates ----------
-function setLive(on, text) {
-  $("live").classList.toggle("on", on);
+function setLive(mode, text) {   // mode: "on" | "warn" | "off"
+  $("live").classList.toggle("on", mode === "on");
+  $("live").classList.toggle("warn", mode === "warn");
   $("liveText").textContent = text;
 }
 
@@ -1363,31 +1420,56 @@ async function reloadAll() {
   state.config = await getJSON("/api/config");
   await loadBatches();
   await loadDevices();
-  await loadReadings();
+  if (!await loadReadings()) throw new Error("Datensätze nicht geladen");
   renderGravity();
 }
 
-let connectedOnce = false, loadFailed = false;
+// Full reload after a failed start, a reconnect or a long time in the background. Shows the banner on errors.
+let loadFailed = false;
+async function recover() {
+  try {
+    await reloadAll();
+    if (loadFailed) await loadCalibration();
+    loadFailed = false;
+    hideBanner();
+    return true;
+  } catch (err) {
+    console.error(err);
+    loadFailed = true;
+    showBanner(`Daten konnten nicht geladen werden: ${errorText(err)}`);
+    return false;
+  }
+}
+
+// Server-Sent Events. The server sends a "ping" every 15 s; a connection that stays silent for 40 s is
+// considered dead (half-open after a Wi-Fi change, standby, NAT timeout) and replaced. If the browser gives
+// up on its own (HTTP error, readyState CLOSED), reconnect with a backoff.
+const SSE_DEAD_MS = 40000;
+let es = null, connectedOnce = false, lastEvent = 0, retryDelay = 0, retryTimer = null;
 function connectEvents() {
-  const es = new EventSource("/api/events");
-  es.onopen = async () => {
+  clearTimeout(retryTimer);
+  es?.close();
+  const src = es = new EventSource("/api/events");
+  lastEvent = Date.now();
+  const on = (type, fn) => src.addEventListener(type, (ev) => { lastEvent = Date.now(); fn(ev); });
+  src.onopen = async () => {
+    lastEvent = Date.now();
+    retryDelay = 0;
     // Events sent while disconnected are lost, so reload instead of trusting the current state.
-    if (connectedOnce || loadFailed) {
-      try {
-        await reloadAll();
-        if (loadFailed) await loadCalibration();
-        loadFailed = false;
-      } catch (err) {
-        console.error(err);
-        loadFailed = true;
-        return setLive(false, "Fehler beim Laden");
-      }
-    }
+    if ((connectedOnce || loadFailed) && !await recover()) return;
     connectedOnce = true;
-    setLive(true, "live");
+    if (src === es) setLive("on", "live");
   };
-  es.onerror = () => { if (!loadFailed) setLive(false, "getrennt – verbinde neu…"); };
-  es.addEventListener("reading", async (ev) => {
+  src.onerror = () => {
+    if (src !== es) return;
+    if (src.readyState === EventSource.CLOSED) {
+      retryDelay = Math.min(30000, retryDelay ? retryDelay * 2 : 5000);
+      retryTimer = setTimeout(connectEvents, retryDelay);
+    }
+    if (!loadFailed) setLive("off", "getrennt – verbinde neu…");
+  };
+  on("ping", () => {});
+  on("reading", async (ev) => {
     const r = JSON.parse(ev.data);
     const dev = state.devices.find((d) => devKey(d.name) === devKey(r.device_name));
     if (dev) { noteReading(dev, r); updateDeviceOption(dev); }
@@ -1397,34 +1479,61 @@ function connectEvents() {
     if (!dev) {
       // New device: the reloaded list already contains this reading in its count.
       const before = state.device;
-      await loadDevices();
+      try { await loadDevices(); } catch (err) { console.error(err); }
       if (state.device !== before) return loadReadings();
     }
-    if (!matchesDevice(r) || !inView(r)) return renderTiles();   // device status tiles still change
+    if (liveBuffer) liveBuffer.push(r);   // a load is running: merged into its result
+    if (liveBuffer || !matchesDevice(r) || !inView(r)) return renderTiles();   // device status tiles still change
     state.readings.push(r);
     pruneWindow();
     renderTiles(); renderChart(); renderTable(r.id);
     updateGravityInfo();   // the preview uses the newest angle
   });
-  es.addEventListener("reload", async (ev) => {
+  on("reload", async (ev) => {
     applyBatches(JSON.parse(ev.data));
-    await loadDevices();
+    try { await loadDevices(); } catch (err) { return showBanner(`Daten konnten nicht geladen werden: ${errorText(err)}`); }
     await loadReadings();
   });
-  es.addEventListener("update", (ev) => {
+  on("update", (ev) => {
     const r = JSON.parse(ev.data);
     if (SENT.includes(r.fwd_status)) { state.config.last_forward = r; renderForward(); }
+    liveBuffer?.push(r);
     const i = state.readings.findIndex((x) => x.id === r.id);
     if (i < 0) return;
     state.readings[i] = r;
     renderTiles(); renderTable();
   });
-  es.addEventListener("settings", (ev) => {
+  on("settings", (ev) => {
     Object.assign(state.config, JSON.parse(ev.data));
     renderForward();
     renderGravity();
   });
 }
+setInterval(() => {   // watchdog for half-open connections
+  if (es && !document.hidden && Date.now() - lastEvent > SSE_DEAD_MS) {
+    setLive("off", "keine Verbindung – verbinde neu…");
+    connectEvents();
+  }
+}, 10000);
+
+// In the background: after 5 min close the connection (frees one of the browser's 6 per host for other
+// tabs). Back in front: reconnect (which reloads), or reload if the page was hidden for more than a minute.
+let hiddenAt = 0, sleepTimer = null;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) {
+    hiddenAt = Date.now();
+    sleepTimer = setTimeout(() => { es?.close(); es = null; clearTimeout(retryTimer); }, 5 * 60000);
+    return;
+  }
+  clearTimeout(sleepTimer);
+  if (!es) { setLive("off", "verbinde…"); connectEvents(); }
+  else if (Date.now() - hiddenAt > 60000) recover();
+});
+$("bannerRetry").addEventListener("click", async () => {
+  $("bannerRetry").disabled = true;
+  if (await recover() && es?.readyState !== EventSource.OPEN) connectEvents();
+  $("bannerRetry").disabled = false;
+});
 
 // ---------- wiring ----------
 function setPressed(groupId, attr, value) {
@@ -1520,7 +1629,7 @@ setInterval(() => {   // keep the time window sliding
   } catch (err) {
     console.error(err);
     loadFailed = true;
-    setLive(false, "Fehler beim Laden");
+    showBanner(`Daten konnten nicht geladen werden: ${errorText(err)}`);
   }
   connectEvents();
 })();

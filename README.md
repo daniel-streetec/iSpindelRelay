@@ -34,7 +34,10 @@ iSpindel ──HTTP POST──▶ iSpindel Relay ──(gedrosselt)──▶ Gra
 - **Sude & Archiv**: laufenden Sud festlegen, Zeiträume einem Sud zuordnen, archivieren, wiederherstellen, löschen
 - CSV-Export (der aktuellen Ansicht)
 
-Live-Updates laufen per Server-Sent Events, ein Reload ist nicht nötig.
+Live-Updates laufen per Server-Sent Events, ein Reload ist nicht nötig. Der Server schickt alle 15 s ein `ping`;
+bleibt die Verbindung 40 s stumm (WLAN-Wechsel, Standby), verbindet das Dashboard neu und lädt alles nach. Im
+Hintergrund wird die Verbindung nach 5 min geschlossen und bei Rückkehr neu aufgebaut. Antwortet der Server nicht
+(Timeout 10 s) oder schlägt das Laden fehl, erscheint unter dem Kopf ein Hinweis mit „erneut versuchen“.
 
 ## Konfiguration (Umgebungsvariablen)
 
@@ -167,5 +170,5 @@ hochsetzen. Grainfather bekommt dann nur jede X-te Sendung bzw. gar keine.
 | `GET` | `/api/devices` | bekannte Geräte |
 | `GET` | `/api/config` | Konfiguration + aktueller Weiterleitungsstatus |
 | `PUT` | `/api/settings` | `{"forward_enabled": bool, "forward_min_interval": int}` |
-| `GET` | `/api/events` | Server-Sent Events (`reading`, `update`, `settings`) |
+| `GET` | `/api/events` | Server-Sent Events (`reading`, `update`, `settings`, `reload`, `ping`) |
 | `GET` | `/healthz` | Healthcheck |
