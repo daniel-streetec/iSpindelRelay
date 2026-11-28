@@ -1,3 +1,5 @@
+"""HTTP forwarding of readings to Grainfather."""
+
 import logging
 import time
 from dataclasses import dataclass

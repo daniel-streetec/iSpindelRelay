@@ -1,3 +1,5 @@
+"""FastAPI app: ingest of iSpindel posts, forwarding policy, dashboard API and live events (SSE)."""
+
 import asyncio
 import csv
 import io

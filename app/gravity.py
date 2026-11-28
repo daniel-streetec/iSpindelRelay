@@ -1,3 +1,5 @@
+"""Gravity: safe tilt formula parser, SG/Plato conversion, calibration fit and the Grainfather payload."""
+
 import ast
 import json
 import logging

@@ -1,7 +1,8 @@
 # iSpindel Relay – Hinweise für Agenten
 
 FastAPI-Dienst, der iSpindel-POSTs loggt (SQLite), ein Live-Dashboard ausliefert und an Grainfather weiterleitet.
-Überblick, Konfiguration und Deployment stehen in `README.md`. Diese Datei beschreibt, wie man hier arbeitet und testet.
+Überblick, Konfiguration und Deployment stehen in `README.md`, Aufbau und Datenfluss in `docs/architecture.md`.
+Diese Datei beschreibt, wie man hier arbeitet und testet.
 
 ## Aufbau
 
@@ -12,10 +13,11 @@ FastAPI-Dienst, der iSpindel-POSTs loggt (SQLite), ein Live-Dashboard ausliefert
 | `app/gravity.py` | Formel-Parser (`compile_formula`), Kalibrier-Fit, SG/Plato |
 | `app/forwarder.py` | Weiterleitung an Grainfather |
 | `app/config.py` | Umgebungsvariablen (liest **keine** `.env`, nur echte Env-Variablen) |
-| `app/static/index.html` | gesamte UI: eine Datei, Vanilla JS + SVG, kein Build-Schritt |
+| `app/static/index.html` | gesamte UI: eine Datei, Vanilla JS + SVG, kein Build-Schritt; Script in markierte Abschnitte gegliedert |
 | `scripts/fake_ispindel.py` | simulierte iSpindel (siehe unten) |
 | `tests/test_app.py` | Backend-Tests (pytest, `TestClient`) |
-| `docs/` | Review-Arbeitslisten (z. B. `docs/ui-review.md`) |
+| `docs/architecture.md` | Komponenten, Datenfluss, DB-Schema, UI-Struktur |
+| `docs/ui-review*.md` | abgearbeitete Review-Arbeitslisten (Historie, nicht mehr aktuell zu halten) |
 
 ## Regeln
 
@@ -27,7 +29,9 @@ FastAPI-Dienst, der iSpindel-POSTs loggt (SQLite), ein Live-Dashboard ausliefert
 - Code-Stil: UI bleibt eine Datei ohne Build-Schritt und ohne Frameworks. UI-Texte auf Deutsch, Code-Kommentare auf
   Englisch. Kommentardichte und Benennung wie im umgebenden Code.
 - Neue Dev-Dependencies (z. B. Playwright) nur nach Rückfrage beim User.
-- README anpassen, wenn sich sichtbares Verhalten ändert.
+- Neuen JS-Code in den passenden Abschnitt von `index.html` einsortieren; keine Review-IDs in Code-Kommentaren
+  (die gehören in die Commit-Message).
+- README anpassen, wenn sich sichtbares Verhalten ändert, `docs/architecture.md`, wenn sich Aufbau oder Datenfluss ändern.
 
 ## Testumgebung
 
@@ -88,6 +92,8 @@ Stolpersteine:
 
 ## UI prüfen
 
+- **Schlank halten:** pro Änderung ein gezielter Screenshot bzw. eine Messung der betroffenen Stelle; die volle Matrix
+  (Breiten × Light/Dark) nur einmal am Ende einer Arbeitsliste.
 - **Browser:** Die Chrome-Erweiterung (claude-in-chrome) erreicht den lokalen Testserver in dieser Umgebung
   **nicht** (Stand 2026-11-28: Navigation zu `127.0.0.1:8091`/`localhost:8091` endet auf einer Fehlerseite, beim
   Server kommt kein Request an). Nicht lange debuggen: Wenn es nach 1–2 Versuchen nicht geht, die UI-Prüfung als

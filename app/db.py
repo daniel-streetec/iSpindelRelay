@@ -1,3 +1,5 @@
+"""SQLite storage for readings, brews (batches) and runtime settings."""
+
 import sqlite3
 import threading
 import time

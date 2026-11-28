@@ -1,3 +1,5 @@
+"""Settings from environment variables (no .env file is read here)."""
+
 import os
 from dataclasses import dataclass
 
