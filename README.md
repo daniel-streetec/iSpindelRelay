@@ -146,6 +146,12 @@ Sendungen unterbrechen nur die Linie. Belegen die Daten weniger als 20 % des Zei
 („ganzes Fenster“ hebt das auf). Mit der Maus lässt sich ein Bereich aufziehen, Doppelklick setzt zurück. Auf
 Touch-Geräten zeigt ein Tippen den Wert.
 
+**Mehrere Kurven**: Die Schaltflächen über dem Diagramm sind Umschalter, mindestens eine bleibt an (Standard:
+Gravity). Bis zu zwei Einheiten gleichzeitig: die zuerst gewählte links, die zweite rechts (beide Gravity-Werte
+teilen sich eine Achse); eine dritte Einheit ist so lange gesperrt. Jede Kurve hat eine eigene Farbe, die
+Achsenbeschriftung ist in der Farbe ihrer Kurve, der Tooltip zeigt alle gewählten Werte. Die Auswahl merkt sich der
+Browser.
+
 **Tabelle**: die neuesten 25 Datensätze, „weitere 100 anzeigen“ lädt nach (bis 1 000, alles per **CSV-Export**).
 Ein Klick auf eine Zeile zeigt Roh-JSON, gesendeten Body und Antwort von Grainfather. Übersprungene Sendungen
 erscheinen als „–“ (Grund im Tooltip).

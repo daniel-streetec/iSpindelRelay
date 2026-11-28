@@ -89,14 +89,14 @@ Das Script ist in markierte Abschnitte (`// ---------- … ----------`) geteilt:
 | devices, brews and readings | Geräte, Sude, Ansicht/Zeitraum, `loadReadings()` (nur die neueste Anfrage gewinnt), Lückenerkennung |
 | status tiles | die vier Kacheln, Gärtrend, SW/sVG/Alkohol, Anzeige-Einheit SG/°P |
 | Grainfather forwarding | Statuszeile, Schalter, Intervall, „Jetzt senden“ |
-| chart | SVG-Diagramm, Achsen, Lücken, Tooltip, Zoom |
+| chart | Kurven-Umschalter, SVG-Diagramm mit bis zu zwei y-Achsen (eine je Einheit), Lücken, Tooltip, Zoom |
 | data table | Tabellenzeilen, Detailzeilen |
 | gravity correction / calibration | Quelle, Einheit, Formel mit Vorschau, Kalibrierpunkte |
 | brews (Sude) & archive | Sud-Liste, Auswahl zuordnen/löschen |
 | live updates | EventSource, Watchdog, Reconnect, Hintergrund-Verhalten |
 | wiring & start | Event-Listener, Timer, `init()` |
 
-**Zustand**: `state` hält Auswahl (`hours`, `metric`, `device`, `view`) und geladene Daten (`devices`, `batches`,
+**Zustand**: `state` hält Auswahl (`hours`, `metrics`, `device`, `view`) und geladene Daten (`devices`, `batches`,
 `readings`, `config`). Render-Funktionen lesen nur daraus; Live-Events ändern `state` und rendern gezielt nach.
 
 **Live-Updates**: `reading` hängt an `state.readings` an (oder puffert, solange ein Load läuft, und mischt danach per

@@ -23,7 +23,9 @@
   --input-border: #b6c0bb;
   --accent: #a35a0a;        /* primary buttons, focus ring */
   --on-accent: #ffffff;
-  --series: #b8680f;        /* the chart line */
+  --series: #b8680f;        /* the chart line (gravity) */
+  /* further chart series, distinct from the amber gravity line and from the status colors */
+  --s-dev: #7a62c4; --s-temp: #1f78b4; --s-rssi: #b23a7e; --s-angle: #3f8a5a; --s-batt: #6b7280;
   --gap: rgba(201, 58, 58, 0.09);
   --good: #1f9d55;
   --warning: #fab219;
@@ -67,6 +69,7 @@
     --accent: #e09a35;
     --on-accent: #1a1208;
     --series: #eba640;
+    --s-dev: #a58ff0; --s-temp: #5fb2e8; --s-rssi: #e07ab4; --s-angle: #6cc38c; --s-batt: #a3abb8;
     --gap: rgba(239, 107, 107, 0.12);
     --good: #3cc27a;
     --warning-ink: #fab219;
@@ -92,6 +95,7 @@
   --accent: #e09a35;
   --on-accent: #1a1208;
   --series: #eba640;
+  --s-dev: #a58ff0; --s-temp: #5fb2e8; --s-rssi: #e07ab4; --s-angle: #6cc38c; --s-batt: #a3abb8;
   --gap: rgba(239, 107, 107, 0.12);
   --good: #3cc27a;
   --warning-ink: #fab219;
@@ -173,7 +177,7 @@ input[aria-invalid="true"] { border-color: var(--critical) !important; }
 .seg button[aria-pressed="true"], .seg button[aria-pressed="true"]:hover:not(:disabled) {
   background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow), 0 0 0 1px var(--border); }
 .seg button:focus-visible { position: relative; z-index: 1; outline-offset: 0; }
-.seg button:disabled { opacity: .45; }
+.seg button:disabled, .seg button[aria-disabled="true"] { opacity: .45; }
 /* Small variant inside a tile label (display unit SG/°P); negative margin keeps the label line height. */
 .seg.sm { padding: 2px; margin: -4px 0; }
 .seg.sm button { padding: 0 9px; min-height: 22px; font-size: var(--fs-xs); border-radius: 6px; }
@@ -305,6 +309,7 @@ details.tools[open] > summary { margin-bottom: var(--sp-3); }
 .tooltip b { font-variant-numeric: tabular-nums; }
 .tooltip .t { color: var(--text-3); margin-bottom: 3px; }
 .tooltip .lead { font-size: var(--fs-base); margin-bottom: 4px; }
+.tooltip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
 .legend { display: flex; flex-wrap: wrap; gap: 6px var(--sp-4); color: var(--text-2); font-size: var(--fs-xs); margin-top: var(--sp-2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
@@ -696,14 +701,17 @@ let tableRows = TABLE_PAGE;
 const READINGS_LIMIT = 20000;   // newest rows the dashboard loads; the CSV export has everything
 
 const METRICS = {
-  rssi:        { label: "RSSI (dBm)", name: "RSSI", unit: "dBm", digits: 0 },
+  rssi:        { label: "RSSI (dBm)", name: "RSSI", unit: "dBm", digits: 0, axis: "rssi", color: "var(--s-rssi)" },
   // "Gravity" is what is shown and sent to Grainfather (formula applied), "Gravity (iSpindel)" the device's own value.
-  gravity_corr: { label: "Gravity", name: "Gravity", unit: "", digits: 4 },   // unit/digits: gravUnit()
-  gravity:     { label: "Gravity (iSpindel)", name: "Gravity (iSpindel)", unit: "", digits: 4 },
-  temperature: { label: "Temperatur", name: "Temperatur", unit: "°", digits: 1 },   // unit comes from the readings (temp_units)
-  angle:       { label: "Winkel (°)", name: "Winkel", unit: "°", digits: 2 },
-  battery:     { label: "Batterie (V)", name: "Batterie", unit: "V", digits: 2 },
+  gravity_corr: { label: "Gravity", name: "Gravity", unit: "", digits: 4, axis: "grav", color: "var(--series)" },   // unit/digits: gravUnit()
+  gravity:     { label: "Gravity (iSpindel)", name: "Gravity (iSpindel)", unit: "", digits: 4, axis: "grav", color: "var(--s-dev)" },
+  temperature: { label: "Temperatur", name: "Temperatur", unit: "°", digits: 1, axis: "temp", color: "var(--s-temp)" },   // unit comes from the readings (temp_units)
+  angle:       { label: "Winkel (°)", name: "Winkel", unit: "°", digits: 2, axis: "angle", color: "var(--s-angle)" },
+  battery:     { label: "Batterie (V)", name: "Batterie", unit: "V", digits: 2, axis: "battery", color: "var(--s-batt)" },
 };
+// The chart shows several metrics at once on up to two y axes (one per unit; both gravities share one).
+const MAX_AXES = 2;
+const axesOf = (metrics) => [...new Set(metrics.map((k) => METRICS[k].axis))];
 
 // RSSI quality bands (dBm). Status colors always come with an icon and a label.
 const BANDS = [
@@ -723,7 +731,7 @@ const SUD = "sud";         // period "Sud" (the running brew) instead of a numbe
 
 const state = {
   hours: loadPref("hours", SUD),   // a number of hours (0 = all) or SUD
-  metric: METRICS[loadPref("metric", "gravity_corr")] ? loadPref("metric", "gravity_corr") : "gravity_corr",
+  metrics: loadMetrics(),   // chart metrics in the order they were switched on; the first one gets the left axis
   device: loadPref("device", ""),
   view: loadPref("view", "active"),
   devices: [],
@@ -740,6 +748,15 @@ function loadPref(key, fallback) {
 }
 function savePref(key, value) {
   try { localStorage.setItem("ispindel." + key, JSON.stringify(value)); } catch { /* ignore */ }
+}
+// Saved chart metrics (or the single "metric" of older versions), without unknown ones or a third unit.
+function loadMetrics() {
+  const saved = loadPref("metrics", null) ?? [loadPref("metric", "gravity_corr")];
+  const metrics = [];
+  for (const k of Array.isArray(saved) ? saved : []) {
+    if (METRICS[k] && !metrics.includes(k) && axesOf([...metrics, k]).length <= MAX_AXES) metrics.push(k);
+  }
+  return metrics.length ? metrics : ["gravity_corr"];
 }
 
 let configLoaded = false;   // /api/config answered at least once
@@ -818,16 +835,18 @@ const fmtGrav = (sg) => sg == null ? "–" : gravUnit().p ? fmtNum(sgToPlato(sg)
 const fmtGravOther = (sg) => sg == null ? "–" : gravUnit().p ? `${fmtNum(sg, 4)} SG` : `${fmtNum(sgToPlato(sg), 1)} °P`;
 const oneGravity = () => state.config.gravity_mode !== "formula" &&
   !state.readings.some((r) => r.gravity != null && r.gravity_corr != null && Math.abs(r.gravity - r.gravity_corr) > 1e-6);
-function metricValue(p) {
-  const v = p[state.metric];
-  return v != null && GRAVITY_METRICS.includes(state.metric) && gravUnit().p ? sgToPlato(v) : v;
+function metricValue(p, k) {
+  const v = p[k];
+  return v != null && GRAVITY_METRICS.includes(k) && gravUnit().p ? sgToPlato(v) : v;
 }
-function metricTitle(last) {
-  if (state.metric === "temperature") return `Temperatur (${tempUnit(last)})`;
-  if (state.metric === "gravity_corr") return `Gravity (${gravUnit().unit})`;
-  if (state.metric === "gravity") return `Gravity (iSpindel, ${gravUnit().unit})`;
-  return METRICS[state.metric].label;
+function metricTitle(k, last) {
+  if (k === "temperature") return `Temperatur (${tempUnit(last)})`;
+  if (k === "gravity_corr") return `Gravity (${gravUnit().unit})`;
+  if (k === "gravity") return `Gravity (iSpindel, ${gravUnit().unit})`;
+  return METRICS[k].label;
 }
+const metricDigits = (k) => GRAVITY_METRICS.includes(k) ? gravUnit().digits : METRICS[k].digits;
+const metricUnit = (k, last) => k === "temperature" ? tempUnit(last) : GRAVITY_METRICS.includes(k) ? gravUnit().unit : METRICS[k].unit;
 
 function showMsg(id, html) {
   $(id).innerHTML = html ?? "";
@@ -1363,12 +1382,26 @@ function stepDigits(step) {
 
 let chartGeom = null;
 
+// Metric toggles: pressed = shown. A metric that needs a third unit is unavailable while two units are shown
+// (aria-disabled instead of disabled, so the title still explains why).
+function renderMetricButtons() {
+  const axes = axesOf(state.metrics);
+  for (const b of $("metric").querySelectorAll("button")) {
+    const k = b.dataset.m, on = state.metrics.includes(k);
+    const blocked = !on && axes.length >= MAX_AXES && !axes.includes(METRICS[k].axis);
+    b.setAttribute("aria-pressed", String(on));
+    b.setAttribute("aria-disabled", String(blocked));
+    b.dataset.title ??= b.title;
+    b.title = blocked ? "max. zwei Einheiten gleichzeitig" : on && state.metrics.length === 1 ? "mindestens eine Kurve bleibt sichtbar" : b.dataset.title;
+  }
+}
+
 function renderChart() {
   const el = $("chart");
   el.replaceChildren();
-  const metric = METRICS[state.metric];
-  const points = state.readings.filter((r) => r[state.metric] != null);
-  $("chartTitle").textContent = metricTitle(points[points.length - 1]);
+  const series = state.metrics.map((k) => ({ k, color: METRICS[k].color, points: state.readings.filter((r) => r[k] != null) }));
+  const points = state.readings.filter((r) => series.some((s) => r[s.k] != null));   // time range and hover
+  $("chartTitle").textContent = series.map((s) => metricTitle(s.k, s.points[s.points.length - 1])).join(" · ");
   const W = el.clientWidth, H = el.clientHeight;
   const m = { l: 44, r: 12, t: 10, b: 26 };
   chartGeom = null;
@@ -1376,8 +1409,8 @@ function renderChart() {
   el.setAttribute("viewBox", `0 0 ${W} ${H}`);
 
   if (points.length === 0) {
-    // Readings without this metric (partial payloads, non-JSON posts) are still in the table below.
-    const text = state.readings.length ? `Keine ${METRICS[state.metric].name}-Werte im Zeitraum` : "Noch keine Daten im Zeitraum";
+    // Readings without these metrics (partial payloads, non-JSON posts) are still in the table below.
+    const text = state.readings.length ? `Keine ${series.map((s) => METRICS[s.k].name).join("/")}-Werte im Zeitraum` : "Noch keine Daten im Zeitraum";
     svg("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, el).textContent = text;
     $("legend").innerHTML = "";
     $("chartDesc").textContent = text + ".";
@@ -1385,7 +1418,7 @@ function renderChart() {
     return;
   }
 
-  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const ih = H - m.t - m.b;
 
   const now = Date.now() / 1000;
   const hours = batchView() ? 0 : windowHours();
@@ -1417,46 +1450,65 @@ function renderChart() {
   $("chartZoomText").textContent = zoom === "manual" ? "gezoomt" : zoom ? "gezoomt auf die Daten" : "";
   $("chartZoomReset").textContent = zoom === "manual" ? "zurücksetzen" : "ganzes Fenster";
 
-  const inWindow = points.filter((p) => p.received_at >= t0 && p.received_at <= t1);
-  const vals = (inWindow.length ? inWindow : points).map((p) => metricValue(p));
-  let lo = Math.min(...vals), hi = Math.max(...vals);
+  // Values of a series in the visible range (all of them if none is visible).
+  const visible = (s) => {
+    const w = s.points.filter((p) => p.received_at >= t0 && p.received_at <= t1);
+    return (w.length ? w : s.points).map((p) => metricValue(p, s.k));
+  };
   // Text alternative for screen readers; the data table below holds the individual values.
-  const isGrav = GRAVITY_METRICS.includes(state.metric);
-  const unit = state.metric === "temperature" ? tempUnit(points[points.length - 1]) : isGrav ? gravUnit().unit : metric.unit;
-  const val = (v) => fmtUnit(v, isGrav ? gravUnit().digits : metric.digits, unit).trim();
   const range = batchView() ? `Sud „${batchName(state.view)}“` : rangeKey() === SUD ? `laufender Sud „${runningBrew().name}“`
     : hours ? `letzte ${$("range").querySelector(`[data-h="${hours}"]`)?.textContent ?? `${hours} h`}` : "alle Daten";
-  $("chartDesc").textContent = `${range}: ${points.length.toLocaleString("de-DE")} Werte, min ${val(lo)}, max ${val(hi)}, ` +
-    `letzter ${val(vals[vals.length - 1])}, ${findGaps(state.readings).gaps.length} Lücken.`;
-  if (state.metric === "rssi") { lo = Math.min(lo - 5, -90); hi = Math.max(hi + 5, -50); }
-  else {
-    // Minimum span, so that sensor noise at the end of a fermentation doesn't fill the whole height and look
-    // like activity (not when zoomed in by hand: then the detail is wanted).
-    const minSpan = zoom === "manual" ? 0 : isGrav ? (gravUnit().p ? 1.5 : 0.006) : state.metric === "temperature" ? 2 : 0;
-    if (hi - lo < minSpan) { const c = (hi + lo) / 2; lo = c - minSpan / 2; hi = c + minSpan / 2; }
-    const pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.02 || 1; lo -= pad; hi += pad;
-  }
-  const ystep = niceStep(hi - lo, Math.max(3, Math.floor(ih / 60)));
-  lo = Math.floor(lo / ystep) * ystep; hi = Math.ceil(hi / ystep) * ystep;
+  const desc = series.filter((s) => s.points.length).map((s) => {
+    const vals = visible(s), unit = metricUnit(s.k, s.points[s.points.length - 1]);
+    const val = (v) => fmtUnit(v, metricDigits(s.k), unit).trim();
+    return `${METRICS[s.k].name}: ${s.points.length.toLocaleString("de-DE")} Werte, min ${val(Math.min(...vals))}, ` +
+      `max ${val(Math.max(...vals))}, letzter ${val(vals[vals.length - 1])}`;
+  });
+  $("chartDesc").textContent = `${range}: ${desc.join("; ")}; ${findGaps(state.readings).gaps.length} Lücken.`;
 
+  // One y scale per unit: the first selected unit on the left, the second on the right.
+  const axes = axesOf(state.metrics).map((key, i) => {
+    const members = series.filter((s) => METRICS[s.k].axis === key);
+    const vals = members.flatMap(visible);
+    let lo = vals.length ? Math.min(...vals) : 0, hi = vals.length ? Math.max(...vals) : 1;
+    if (key === "rssi") { lo = Math.min(lo - 5, -90); hi = Math.max(hi + 5, -50); }
+    else {
+      // Minimum span, so that sensor noise at the end of a fermentation doesn't fill the whole height and look
+      // like activity (not when zoomed in by hand: then the detail is wanted).
+      const minSpan = zoom === "manual" ? 0 : key === "grav" ? (gravUnit().p ? 1.5 : 0.006) : key === "temp" ? 2 : 0;
+      if (hi - lo < minSpan) { const c = (hi + lo) / 2; lo = c - minSpan / 2; hi = c + minSpan / 2; }
+      const pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.02 || 1; lo -= pad; hi += pad;
+    }
+    const ystep = niceStep(hi - lo, Math.max(3, Math.floor(ih / 60)));
+    lo = Math.floor(lo / ystep) * ystep; hi = Math.ceil(hi / ystep) * ystep;
+    const digits = stepDigits(ystep), ticks = [];
+    for (let j = 0, v = lo; v <= hi + ystep / 2; v = lo + ++j * ystep) ticks.push(v);   // by index: no accumulated float error
+    return { key, left: i === 0, color: members[0].color, ticks, label: (v) => fmtNum(v, digits),
+      y: (v) => m.t + (hi - v) / (hi - lo) * ih, lo, hi };
+  });
+  for (const s of series) s.y = axes.find((a) => a.key === METRICS[s.k].axis).y;
+  // Room for the right axis labels (about 6.6 px per character at 11–12 px).
+  if (axes[1]) m.r = 14 + Math.max(...axes[1].ticks.map((v) => axes[1].label(v).length)) * 6.6;
+  const iw = W - m.l - m.r;
   const x = (t) => m.l + (t - t0) / (t1 - t0) * iw;
-  const y = (v) => m.t + (hi - v) / (hi - lo) * ih;
 
   const defs = svg("defs", {}, el);
   const clip = svg("clipPath", { id: "plot" }, defs);
   svg("rect", { x: m.l, y: m.t, width: iw, height: ih }, clip);
-  // Soft fill under the line, fading towards the bottom.
+  // Soft fill under the first line, fading towards the bottom.
   const fade = svg("linearGradient", { id: "areaFill", x1: 0, y1: 0, x2: 0, y2: 1 }, defs);
-  svg("stop", { offset: 0, "stop-color": "var(--series)", "stop-opacity": .16 }, fade);
-  svg("stop", { offset: 1, "stop-color": "var(--series)", "stop-opacity": 0 }, fade);
+  svg("stop", { offset: 0, "stop-color": series[0].color, "stop-opacity": .16 }, fade);
+  svg("stop", { offset: 1, "stop-color": series[0].color, "stop-opacity": 0 }, fade);
 
-  // RSSI quality bands as a thin strip on the left edge, plus threshold rules.
-  if (state.metric === "rssi") {
-    let top = hi;
+  // RSSI quality bands as a thin strip at the edge of the RSSI axis, plus threshold rules.
+  const rssiAxis = axes.find((a) => a.key === "rssi");
+  if (rssiAxis) {
+    const { y, lo, left } = rssiAxis;
+    let top = rssiAxis.hi;
     for (const b of BANDS) {
       const bottom = Math.max(b.min, lo);
       if (bottom < top) {
-        svg("rect", { x: m.l - 4, y: y(top), width: 3, height: y(bottom) - y(top), fill: b.color, rx: 1 }, el);
+        svg("rect", { x: left ? m.l - 4 : m.l + iw + 1, y: y(top), width: 3, height: y(bottom) - y(top), fill: b.color, rx: 1 }, el);
         if (b.min > lo) svg("line", { x1: m.l, x2: m.l + iw, y1: y(b.min), y2: y(b.min), stroke: b.color, "stroke-opacity": .55, "stroke-dasharray": "3 4" }, el);
       }
       top = Math.min(top, b.min);
@@ -1464,11 +1516,15 @@ function renderChart() {
     }
   }
 
-  // Grid + y axis labels
-  const ydigits = stepDigits(ystep);
-  for (let i = 0, v = lo; v <= hi + ystep / 2; v = lo + ++i * ystep) {   // by index: no accumulated float error
-    svg("line", { x1: m.l, x2: m.l + iw, y1: y(v), y2: y(v), stroke: "var(--grid)" }, el);
-    svg("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end" }, el).textContent = fmtNum(v, ydigits);
+  // Grid (left axis) + y axis labels; with several curves tinted in the color of their axis's first curve.
+  const tint = series.length > 1;
+  for (const a of axes) {
+    for (const v of a.ticks) {
+      if (a.left) svg("line", { x1: m.l, x2: m.l + iw, y1: a.y(v), y2: a.y(v), stroke: "var(--grid)" }, el);
+      const t = svg("text", { x: a.left ? m.l - 8 : m.l + iw + 8, y: a.y(v) + 4, "text-anchor": a.left ? "end" : "start" }, el);
+      if (tint) t.style.fill = a.color;
+      t.textContent = a.label(v);
+    }
   }
   const { ticks, step } = timeTicks(t0, t1, Math.max(2, Math.floor(iw / 90)));
   for (const t of ticks) {
@@ -1476,12 +1532,13 @@ function renderChart() {
   }
   svg("line", { x1: m.l, x2: m.l + iw, y1: m.t + ih, y2: m.t + ih, stroke: "var(--input-border)" }, el);
 
-  // Gaps: shaded spans, line is broken across them.
+  // Gaps: shaded spans, lines are broken across them.
   const { gaps } = findGaps(state.readings);
   const g = svg("g", { "clip-path": "url(#plot)" }, el);
   // Outside RSSI single missed transmissions are noise (the reception tile counts them): only longer outages get
   // a band, the others just break the line.
-  const bandWorthy = (gp) => state.metric === "rssi" || gp.missed >= 3 || gp.to - gp.from >= (t1 - t0) * 0.04;
+  const withRssi = !!rssiAxis;
+  const bandWorthy = (gp) => withRssi || gp.missed >= 3 || gp.to - gp.from >= (t1 - t0) * 0.04;
   const bands = gaps.filter(bandWorthy);
   for (const gap of bands) {
     svg("rect", { x: x(gap.from), y: m.t, width: Math.max(2, x(gap.to) - x(gap.from)), height: ih, fill: "var(--gap)" }, g);
@@ -1489,37 +1546,41 @@ function renderChart() {
   const gapStarts = new Set(gaps.map((gp) => gp.from));
   // The line breaks at every gap, the area below it only at the drawn outage bands (else it would be striped).
   const bandStarts = new Set(bands.map((gp) => gp.from));
-  const split = (starts) => {
+  const split = (s, starts) => {
     const segs = [];
-    points.forEach((p, i) => {
-      if (i === 0 || starts.has(points[i - 1].received_at)) segs.push([]);
-      segs[segs.length - 1].push([x(p.received_at).toFixed(1), y(metricValue(p)).toFixed(1)]);
+    s.points.forEach((p, i) => {
+      if (i === 0 || starts.has(s.points[i - 1].received_at)) segs.push([]);
+      segs[segs.length - 1].push([x(p.received_at).toFixed(1), s.y(metricValue(p, s.k)).toFixed(1)]);
     });
     return segs;
   };
-  const line = split(gapStarts).map((seg) => "M" + seg.join("L")).join("");
-  if (state.metric !== "rssi") {   // RSSI has no meaningful baseline to fill down to
+  if (series[0].k !== "rssi") {   // RSSI has no meaningful baseline to fill down to
     const base = (m.t + ih).toFixed(1);
-    const area = split(bandStarts).filter((seg) => seg.length > 1)
+    const area = split(series[0], bandStarts).filter((seg) => seg.length > 1)
       .map((seg) => `M${seg[0][0]},${base}L${seg.join("L")}L${seg[seg.length - 1][0]},${base}Z`).join("");
     svg("path", { d: area, fill: "url(#areaFill)" }, g);
   }
-  svg("path", { d: line, fill: "none", stroke: "var(--series)", "stroke-width": 2.25, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
   // Isolated points (between two gaps) would be invisible as a line - always draw markers when sparse.
-  const showDots = points.length <= 150;
-  points.forEach((p, i) => {
-    const isolated = (i === 0 || gapStarts.has(points[i - 1].received_at)) && (i === points.length - 1 || gapStarts.has(p.received_at));
-    if (showDots || isolated) svg("circle", { cx: x(p.received_at), cy: y(metricValue(p)), r: 3, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 1.5 }, g);
-  });
+  // The first curve is drawn last, so it stays on top.
+  for (const s of [...series].reverse()) {
+    const line = split(s, gapStarts).map((seg) => "M" + seg.join("L")).join("");
+    svg("path", { d: line, fill: "none", stroke: s.color, "stroke-width": 2.25, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
+    const showDots = s.points.length <= 150;
+    s.points.forEach((p, i) => {
+      const isolated = (i === 0 || gapStarts.has(s.points[i - 1].received_at)) && (i === s.points.length - 1 || gapStarts.has(p.received_at));
+      if (showDots || isolated) svg("circle", { cx: x(p.received_at), cy: s.y(metricValue(p, s.k)), r: 3, fill: s.color, stroke: "var(--surface)", "stroke-width": 1.5 }, g);
+    });
+  }
 
-  // Hover layer
+  // Hover layer: a crosshair and one marker per curve.
   const cross = svg("line", { y1: m.t, y2: m.t + ih, stroke: "var(--text-3)", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" }, el);
-  const focus = svg("circle", { r: 5, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" }, el);
+  for (const s of series) s.focus = svg("circle", { r: 5, fill: s.color, stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" }, el);
   svg("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent", id: "hit" }, el);
-  chartGeom = { points, x, y, cross, focus, m, iw, ih, gaps, t0, t1 };
+  chartGeom = { points, series, x, cross, m, iw, ih, gaps, t0, t1 };
 
   const legend = [];
-  if (state.metric === "rssi") legend.push(...BANDS.map((b, i) => `<span><i style="background:${b.color}"></i>${b.label} ${i === 0 ? `≥ ${b.min}` : i === BANDS.length - 1 ? `< ${BANDS[i - 1].min}` : `${b.min} … ${BANDS[i - 1].min}`}</span>`));
+  if (tint) legend.push(...series.map((s) => `<span><i style="background:${s.color}"></i>${esc(metricTitle(s.k, s.points[s.points.length - 1]))}</span>`));
+  if (rssiAxis) legend.push(...BANDS.map((b, i) => `<span><i style="background:${b.color}"></i>${b.label} ${i === 0 ? `≥ ${b.min}` : i === BANDS.length - 1 ? `< ${BANDS[i - 1].min}` : `${b.min} … ${BANDS[i - 1].min}`}</span>`));
   // Counts only the drawn bands; the reception tile has the total.
   if (bands.length) legend.push(`<span><i style="background:var(--gap);outline:1px solid var(--critical)"></i>${bands.length === 1 ? "Ausfall" : `${bands.length} Ausfälle`} (${bands.reduce((a, gp) => a + gp.missed, 0)} verpasst)</span>`);
   $("legend").innerHTML = legend.join("");
@@ -1527,7 +1588,7 @@ function renderChart() {
 
 function onChartMove(ev) {
   if (!chartGeom) return;
-  const { points, x, y, cross, focus, m, iw, gaps } = chartGeom;
+  const { points, series, x, cross, m, iw, gaps } = chartGeom;
   const rect = $("chart").getBoundingClientRect();
   const px = ev.clientX - rect.left;
   if (px < m.l || px > m.l + iw) return onChartLeave();
@@ -1535,13 +1596,22 @@ function onChartMove(ev) {
   let lo = 0, hi = points.length - 1;
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (x(points[mid].received_at) < px) lo = mid; else hi = mid; }
   const p = Math.abs(x(points[lo].received_at) - px) <= Math.abs(x(points[hi].received_at) - px) ? points[lo] : points[hi];
-  const cx = x(p.received_at), cy = y(metricValue(p));
+  const cx = x(p.received_at);
   cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
-  focus.setAttribute("cx", cx); focus.setAttribute("cy", cy); focus.setAttribute("visibility", "visible");
+  let cy = null;
+  for (const s of series) {
+    const v = metricValue(p, s.k);
+    s.focus.setAttribute("visibility", v == null ? "hidden" : "visible");
+    if (v == null) continue;
+    s.focus.setAttribute("cx", cx); s.focus.setAttribute("cy", s.y(v));
+    cy ??= s.y(v);
+  }
+  cy ??= m.t;
 
   const inGap = gaps.find((gp) => px >= x(gp.from) && px <= x(gp.to));
   const tip = $("tip");
-  // The metric shown in the chart first and larger, the others below, two per line.
+  // The metrics shown in the chart first and larger (with their color when there are several), the others below,
+  // two per line.
   const gu = (v) => v != null ? " " + gravUnit().unit : "";
   const lines = {
     gravity_corr: `${METRICS.gravity_corr.name} <b>${fmtGrav(p.gravity_corr)}${gu(p.gravity_corr)}</b> <span class="muted">(${fmtGravOther(p.gravity_corr)})</span>`,
@@ -1551,10 +1621,11 @@ function onChartMove(ev) {
     angle: `Winkel <b>${fmtUnit(p.angle, 2, "°")}</b>`,
     battery: `Batterie <b>${fmtUnit(p.battery, 2, "V")}</b>`,
   };
-  const rest = Object.keys(lines).filter((k) => k !== state.metric && lines[k]).map((k) => lines[k]);
+  const swatch = (k) => series.length > 1 ? `<i class="sw" style="background:${METRICS[k].color}"></i>` : "";
+  const lead = state.metrics.filter((k) => lines[k]).map((k) => `<div class="lead">${swatch(k)}${lines[k]}</div>`);
+  const rest = Object.keys(lines).filter((k) => !state.metrics.includes(k) && lines[k]).map((k) => lines[k]);
   tip.innerHTML =
-    `<div class="t">${fmtTime(p.received_at)}</div>` +
-    `<div class="lead">${lines[state.metric]}</div>` +
+    `<div class="t">${fmtTime(p.received_at)}</div>` + lead.join("") +
     rest.map((l, i) => l + (i % 2 ? "<br>" : " · ")).join("").replace(/ · $/, "<br>") +
     `Grainfather ${fwdBadge(p)}` +
     (inGap ? `<div style="margin-top:4px">${statusBadge("warn", "var(--critical)", `Lücke ${fmtDuration(inGap.to - inGap.from)}, ~${inGap.missed} verpasst`)}</div>` : "");
@@ -1566,7 +1637,9 @@ function onChartMove(ev) {
 }
 function onChartLeave() {
   $("tip").style.display = "none";
-  if (chartGeom) { chartGeom.cross.setAttribute("visibility", "hidden"); chartGeom.focus.setAttribute("visibility", "hidden"); }
+  if (!chartGeom) return;
+  chartGeom.cross.setAttribute("visibility", "hidden");
+  for (const s of chartGeom.series) s.focus.setAttribute("visibility", "hidden");
 }
 
 // Chart zoom state (reset by every load) and pointer handling: mouse drag selects a range to zoom into,
@@ -1613,8 +1686,12 @@ function onChartUp(ev) {
 // Metric buttons and table columns: a single "Gravity" when both values are the same.
 function renderGravityColumns() {
   const one = oneGravity();
-  if (one && state.metric === "gravity") { state.metric = "gravity_corr"; setPressed("metric", "m", state.metric); }
+  if (one && state.metrics.includes("gravity")) {
+    state.metrics = state.metrics.filter((k) => k !== "gravity");
+    if (!state.metrics.length) state.metrics = ["gravity_corr"];
+  }
   $("metric").querySelector('[data-m="gravity"]').hidden = one;
+  renderMetricButtons();
   $("rows").closest("table").classList.toggle("one-gravity", one);
   $("thGravCorr").textContent = `Gravity (${gravUnit().unit})`;
   $("thGravDev").textContent = `Gravity (iSpindel, ${gravUnit().unit})`;
@@ -2215,9 +2292,13 @@ $("range").addEventListener("click", (ev) => {
   setPressed("range", "h", rangeKey()); loadReadings();
 });
 $("metric").addEventListener("click", (ev) => {
-  const b = ev.target.closest("button"); if (!b) return;
-  state.metric = b.dataset.m; savePref("metric", state.metric);
-  setPressed("metric", "m", state.metric); renderChart();
+  const b = ev.target.closest("button");
+  if (!b || b.getAttribute("aria-disabled") === "true") return;
+  const k = b.dataset.m, on = state.metrics.includes(k);
+  if (on && state.metrics.length === 1) return;   // at least one curve stays
+  state.metrics = on ? state.metrics.filter((m) => m !== k) : [...state.metrics, k];
+  savePref("metrics", state.metrics);
+  renderMetricButtons(); renderChart();
   b.scrollIntoView({ block: "nearest", inline: "nearest", behavior: scrollBehavior() });
 });
 $("dispUnit").addEventListener("click", (ev) => {
@@ -2334,7 +2415,7 @@ setInterval(() => {   // keep the time window sliding
 
 (async function init() {
   setPressed("range", "h", rangeKey());
-  setPressed("metric", "m", state.metric);
+  renderMetricButtons();
   try {
     await reloadAll();
     await loadCalibration();
