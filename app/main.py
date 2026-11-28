@@ -190,15 +190,6 @@ class BatchUpdate(BaseModel):
     current: bool | None = None
 
 
-def parse_view(view: str) -> View:
-    if view in (VIEW_ACTIVE, VIEW_ALL):
-        return view
-    try:
-        return int(view)
-    except ValueError:
-        raise HTTPException(422, f"Unbekannte Ansicht {view!r}") from None
-
-
 class ForwardNow(BaseModel):
     device: str | None = None
 
@@ -207,6 +198,15 @@ class FormulaPreview(BaseModel):
     formula: str = Field(max_length=MAX_FORMULA_CHARS)
     angle: float
     temperature: float | None = None
+
+
+def parse_view(view: str) -> View:
+    if view in (VIEW_ACTIVE, VIEW_ALL):
+        return view
+    try:
+        return int(view)
+    except ValueError:
+        raise HTTPException(422, f"Unbekannte Ansicht {view!r}") from None
 
 
 def create_app(settings: Settings | None = None,
@@ -241,6 +241,7 @@ def create_app(settings: Settings | None = None,
         state = batches_state()
         broker.publish("reload", state)
         return state
+
     db.fail_pending_forwards("Abgebrochen: Relay wurde während der Weiterleitung neu gestartet")
 
     @asynccontextmanager
@@ -521,10 +522,8 @@ def create_app(settings: Settings | None = None,
                  skip_reason or fwd_status)
         broker.publish("reading", row)
         if fwd_status == "pending":
-            broker.publish("settings", policy.as_dict())
-
-        # Answer the iSpindel right away so it can go back to sleep; forward afterwards.
-        if fwd_status == "pending":
+            broker.publish("settings", policy.as_dict())   # new throttle start
+            # Answer the iSpindel right away so it can go back to sleep; forward afterwards.
             background.add_task(forward_reading, row["id"], converted.body, request.headers.get("content-type"))
         background.add_task(purge)
         return JSONResponse({"status": "ok", "id": row["id"]})
