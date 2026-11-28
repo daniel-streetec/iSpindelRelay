@@ -64,6 +64,7 @@ h2 { font-size: 15px; margin: 0; font-weight: 600; }
 .live { display: inline-flex; align-items: center; gap: 6px; color: var(--text-2); font-size: 13px; }
 .live .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-3); }
 .live.on .dot { background: var(--good); box-shadow: 0 0 0 3px color-mix(in srgb, var(--good) 25%, transparent); }
+.view-badge { font-size: 12px; color: var(--text-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 10px; background: var(--surface); }
 .spacer { flex: 1; }
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 select, button, .btn {
@@ -161,6 +162,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
   <header>
     <h1>iSpindel Relay</h1>
     <span class="live" id="live"><span class="dot"></span><span id="liveText">verbinde…</span></span>
+    <span class="view-badge" id="viewBadge" hidden></span>
     <span class="spacer"></span>
     <div class="controls">
       <select id="view" aria-label="Ansicht"></select>
@@ -274,6 +276,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
         <button data-m="battery">Batterie</button>
       </div>
       <span class="hint">Lücken = ausgebliebene Sendungen (Intervall × 1,5 überschritten)</span>
+      <span id="chartLimit" hidden></span>
     </div>
     <div class="chart-wrap" id="chartWrap">
       <svg id="chart" role="img" aria-labelledby="chartTitle"></svg>
@@ -298,6 +301,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       </table>
     </div>
     <div class="empty" id="noRows" hidden>Noch keine Daten im Zeitraum.</div>
+    <div class="batch-info" id="rowsNote" hidden style="margin:8px 0 0"></div>
   </section>
 
   <section class="card">
@@ -361,6 +365,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
 const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
 const TABLE_LIMIT = 300;
+const READINGS_LIMIT = 20000;   // newest rows the dashboard loads; the CSV export has everything
 
 const METRICS = {
   rssi:        { label: "RSSI (dBm)", unit: "dBm", digits: 0 },
@@ -508,14 +513,29 @@ function renderViewSelect() {
   }
   $("view").innerHTML = opts.join("");
   $("view").value = String(state.view);
-  for (const b of $("range").querySelectorAll("button")) b.disabled = batchView();
+  // A brew view always shows the whole brew, so no period button may look active.
+  for (const b of $("range").querySelectorAll("button")) {
+    b.disabled = batchView();
+    if (batchView()) b.removeAttribute("aria-pressed");
+    else b.setAttribute("aria-pressed", String(Number(b.dataset.h) === state.hours));
+  }
+  $("range").title = batchView() ? "In der Sud-Ansicht wird immer der ganze Sud gezeigt" : "";
+  const b = batchView() && state.batches.find((x) => x.id === state.view);
+  $("viewBadge").hidden = !b;
+  if (b) $("viewBadge").textContent = `${historic() ? (b.archived ? "Archivansicht" : "Sud-Ansicht") : "Laufender Sud"}: ${b.name}`;
 }
+// Viewing a brew that is not running: nothing new is expected there.
+const historic = () => batchView() && state.view !== state.currentBatch;
 
 async function loadReadings() {
   const params = new URLSearchParams({ hours: batchView() ? 0 : state.hours, view: state.view });
   if (state.device) params.set("device", state.device);
-  state.readings = await getJSON("/api/readings?" + params);
+  state.readings = await getJSON("/api/readings?" + params + "&limit=" + READINGS_LIMIT);
   $("csv").href = "/api/readings.csv?" + params;
+  const truncated = state.readings.length >= READINGS_LIMIT;
+  $("chartLimit").hidden = !truncated;
+  $("chartLimit").innerHTML = truncated ? statusBadge("warn", "var(--warning)",
+    `nur die neuesten ${READINGS_LIMIT.toLocaleString("de-DE")} Datensätze geladen – vollständig per CSV`) : "";
   renderAll();
   updateSelection();
 }
@@ -557,6 +577,7 @@ function renderAll() {
 function renderTiles() {
   const rs = state.readings;
   const last = rs[rs.length - 1];
+  $("calLast").disabled = !rs.some((r) => r.angle != null);
   if (!last) {
     for (const id of ["tRssi", "tLast", "tRange", "tLoss"]) $(id).textContent = "–";
     $("tRssiQ").innerHTML = $("tLastSub").innerHTML = $("tLossSub").innerHTML = "&nbsp;";
@@ -607,7 +628,7 @@ function renderForward() {
   const sent = state.readings.filter((r) => ["ok", "error", "pending"].includes(r.fwd_status));
   const ok = sent.filter((r) => r.fwd_status === "ok").length;
   const lastSent = sent[sent.length - 1];
-  const parts = [];
+  const parts = historic() ? ["aktueller Zustand, unabhängig von der Ansicht"] : [];
   if (!c.forward_enabled) {
     $("tFwd").innerHTML = statusBadge("warn", "var(--warning)", "pausiert");
     parts.push("Master-Switch aus – es wird nur geloggt");
@@ -656,6 +677,13 @@ async function saveSettings(patch) {
 function renderLastSeen() {
   const last = state.readings[state.readings.length - 1];
   if (!last) return;
+  if (historic()) {
+    const d = new Date(last.received_at * 1000);
+    $("tLast").innerHTML = `${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" })} ` +
+      `<small>${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</small>`;
+    $("tLastSub").textContent = "Sud-Ansicht – kein Empfang erwartet";
+    return;
+  }
   const age = Date.now() / 1000 - last.received_at;
   $("tLast").innerHTML = `${fmtAgo(age)} <small>her</small>`;
   if (last.interval) {
@@ -853,6 +881,10 @@ function renderTable(flashId) {
   const rows = state.readings.slice(-TABLE_LIMIT).reverse();
   $("rows").innerHTML = rows.map((r) => rowHTML(r) + (state.open.has(r.id) ? detailHTML(r) : "")).join("");
   $("noRows").hidden = rows.length > 0;
+  const total = state.readings.length;
+  $("rowsNote").hidden = total <= TABLE_LIMIT;
+  $("rowsNote").innerHTML = total > TABLE_LIMIT
+    ? `neueste ${TABLE_LIMIT} von ${total.toLocaleString("de-DE")}${total >= READINGS_LIMIT ? "+" : ""} angezeigt · vollständig per <a href="${esc($("csv").href)}">CSV</a>` : "";
   if (flashId) document.querySelector(`tr.row[data-id="${flashId}"]`)?.classList.add("flash");
 }
 
@@ -1361,11 +1393,12 @@ $("calAdd").addEventListener("submit", (ev) => {
   saveCalibration();
 });
 $("calLast").addEventListener("click", () => {
-  const last = state.readings[state.readings.length - 1];
-  if (last?.angle != null) useAngleForCalibration(last.angle);
+  const last = state.readings.findLast((r) => r.angle != null);
+  if (last) useAngleForCalibration(last.angle);
 });
 $("calRows").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-cal]"); if (!b) return;
+  if (!confirmed(b, "wirklich entfernen?")) return;
   calPoints.splice(Number(b.dataset.cal), 1);
   saveCalibration();
 });
