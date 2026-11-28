@@ -312,6 +312,7 @@ def test_fit_polynomial_recovers_known_curve():
     formula = format_polynomial(fit_polynomial(points, 2))
     assert compile_formula(formula)(40) == pytest.approx(expected_sg(40), abs=1e-6)
     assert format_polynomial([1.0, -0.5]) == "1-0.5*tilt"
+    assert format_polynomial([0.959105, 0.00160272, 3.1704436e-06]) == "0.959105+0.00160272*tilt+0.0000031704436*tilt^2"
     with pytest.raises(ValueError):
         fit_polynomial(points[:2], 2)
     with pytest.raises(ValueError):

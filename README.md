@@ -47,12 +47,16 @@ Darunter:
   dem Desktop scrollt die Tabelle innerhalb der Karte mit festem Kopf. Ein Klick zeigt den Roh-JSON und die Antwort von Grainfather (bzw. warum nicht gesendet
   wurde). **CSV-Export** (der aktuellen Ansicht) im Kopf der Tabelle.
 - **Grainfather** (aufklappbar, zeigt eingeklappt Weiterleitung, Quelle und Einheit):
-  - *Weiterleitung*: Schalter „Automatisch weiterleiten“, Intervall und **Jetzt senden** (letzter Datensatz des
-    gewählten Geräts, sofort und mit aktueller Formel/Einheit, unabhängig von Schalter und Drosselung; zählt als Sendung
-    für die Drosselung. Liegt die letzte Sendung unter 15 min zurück, wird nachgefragt, da Grainfather häufigere Daten
-    verwerfen kann)
-  - *Gravity*: Wert der iSpindel oder eigene Formel, Einheit SG/°Plato, Live-Vorschau am letzten Winkel, optional
-    Kalibrieren aus Referenzmessungen
+  - *Weiterleitung*: oben eine Statuszeile in Klartext („Zuletzt vor 7 min an Grainfather gesendet · nächste frühestens
+    in 8 min“ bzw. „Letzte Sendung fehlgeschlagen: keine Verbindung“), darunter Schalter „Automatisch weiterleiten“,
+    Intervall und **Jetzt senden** (letzter Datensatz des gewählten Geräts, sofort und mit aktueller Formel/Einheit,
+    unabhängig von Schalter und Drosselung; zählt als Sendung für die Drosselung. Liegt die letzte Sendung unter 15 min
+    zurück, wird nachgefragt, da Grainfather häufigere Daten verwerfen kann). Ziel-URL, Erfolgsquote im Zeitraum, die
+    letzte Antwort und der Hinweis zum „,SG“ im Namen stehen eingeklappt unter *Details*.
+  - *Gravity*: Wert der iSpindel oder eigene Formel und Einheit SG/°Plato; beides gilt sofort (wie Schalter und
+    Intervall). Formelfeld, Syntax-Hilfe und Live-Vorschau am letzten Winkel erscheinen nur bei „eigene Formel“; nur die
+    Formel hat einen eigenen *Speichern*-Knopf und zeigt bis dahin „nicht gespeichert“. Ist noch keine Formel gespeichert,
+    wird „eigene Formel“ erst mit der gespeicherten Formel aktiv. Optional (eingeklappt) Kalibrieren aus Referenzmessungen
 - **Sude & Archiv**: laufenden Sud festlegen, Zeiträume einem Sud zuordnen, archivieren, wiederherstellen, löschen
 
 Auf breiten Bildschirmen (ab 1600 px) stehen Diagramm und Tabelle links, *Grainfather* und *Sude & Archiv* rechts
@@ -110,8 +114,9 @@ nächsten Empfang, bereits geloggte Werte bleiben unverändert.
 **Kalibrieren (optional):** Im aufklappbaren Bereich Referenzmessungen eintragen (Winkel + Hydrometer-/Refraktometer-Wert
 in SG oder °P, z. B. Wasser = 1,000 SG bzw. 0 °P; den Winkel gibt es per Klick auf eine Tabellenzeile). Angenommen
 werden SG von 0,950 bis 1,200 und 0 bis 40 °P, typische Verwechslungen (1050 statt 1,050, SG-Wert bei °P) werden gemeldet. Der Relay berechnet daraus ein
-Polynom 1. bis 3. Grades (kleinste Quadrate) und zeigt die Abweichung je Punkt. *In Formel übernehmen* setzt es nur in
-das Formelfeld; gespeichert wird erst mit *Speichern*, die Formel lässt sich vorher frei anpassen. Die Punkte bleiben
+Polynom 1. bis 3. Grades (Gerade/Kurve, kleinste Quadrate) und zeigt die Abweichung je Punkt sowie, wie gut es passt
+(„passt auf ±0,0006 SG“). *Formel übernehmen* setzt das Polynom (als Dezimalzahlen, ohne Exponentschreibweise) nur in
+das Formelfeld; aktiv wird es erst mit *Speichern*, die Formel lässt sich vorher frei anpassen. Die Punkte bleiben
 in der Datenbank gespeichert.
 
 Das Dashboard zeigt die Gravity in der Einheit, die Grainfather bekommt (SG oder °P), die jeweils andere steht im

@@ -3,6 +3,7 @@ import json
 import logging
 import operator
 from dataclasses import dataclass
+from decimal import Decimal
 from typing import Any, Callable
 
 from .db import Database
@@ -111,10 +112,13 @@ def fit_polynomial(points: list[tuple[float, float]], degree: int) -> list[float
 
 
 def format_polynomial(coefficients: list[float]) -> str:
-    """Coefficients c0..cn as an iSpindel formula, e.g. ``0.959105+0.00160272*tilt+1.72568e-06*tilt^2``."""
+    """Coefficients c0..cn as an iSpindel formula, e.g. ``0.959105+0.00160272*tilt+0.00000172568*tilt^2``.
+
+    8 significant digits, always written out as a decimal (no exponent), which is easier to read and to
+    compare with the formula in the iSpindel."""
     terms = []
     for power, c in enumerate(coefficients):
-        value = f"{c:.8g}"
+        value = f"{Decimal(f'{c:.8g}'):f}"
         term = value if power == 0 else f"{value}*tilt" if power == 1 else f"{value}*tilt^{power}"
         terms.append(term if not terms or term.startswith("-") else "+" + term)
     return "".join(terms)

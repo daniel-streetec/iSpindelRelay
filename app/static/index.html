@@ -151,9 +151,15 @@ details.card > summary::-webkit-details-marker { display: none; }
 details.card > summary h2::before { content: "▸"; display: inline-block; width: 1em; color: var(--text-3); }
 details.card[open] > summary { margin-bottom: 8px; }
 details.card[open] > summary h2::before { content: "▾"; }
+.gf-status { margin: 0 0 10px; font-size: 14px; }
+.row-label { color: var(--text-2); font-size: 13px; min-width: 52px; }
+.gf-status .status { font-size: 14px; }
+details.more { margin-top: 8px; }
+details.more > summary { cursor: pointer; color: var(--text-2); font-size: 13px; min-height: 28px; padding: 4px 0; }
+.more-body { font-size: 13px; color: var(--text-2); display: grid; gap: 4px; padding: 4px 0 0; overflow-wrap: anywhere; }
+.more-body code { font: 12px var(--mono); }
 .formula-info { margin-top: 8px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .formula-info b { color: var(--text); }
-.formula input.inactive { opacity: .6; }
 .calib { margin-top: 12px; border-top: 1px solid var(--grid); padding-top: 10px; }
 .calib summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
 .calib p { font-size: 13px; margin: 8px 0; max-width: 75ch; }
@@ -300,6 +306,12 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
   .m-only { display: inline; }
   .calib th, .calib td { padding: 6px 4px; }
   .calib th.opt, .calib td.opt { display: none; }   /* note and fitted value don't fit at phone width */
+  #gravForm .formula { flex-wrap: nowrap; }   /* "Speichern" stays next to the formula */
+  #gravForm .formula input { flex-basis: 0; }
+  /* Calibration point: angle | "letzter Winkel", reference | unit, note, add - two columns instead of ragged wrapping */
+  #calAdd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  #calAdd input, #calAdd select { width: 100% !important; }
+  #calNote, #calAdd [type=submit], #calAdd .field-err { grid-column: 1 / -1; }
   /* Brew tools: one label per line */
   details.tools .batch-row > b { flex-basis: 100%; }
   details.tools .batch-row > label { flex: 1 1 140px; }
@@ -433,8 +445,10 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
       <span class="hint" id="gravSummary"></span>
     </summary>
     <section class="card-sec" aria-labelledby="gfFwdTitle">
-      <h3 id="gfFwdTitle">Weiterleitung</h3>
-      <p class="muted" id="gfOff" hidden>GRAINFATHER_URL ist nicht gesetzt – es wird nur geloggt.</p>
+      <h3 class="sr-only" id="gfFwdTitle">Weiterleitung</h3>
+      <p class="gf-status" id="gfStatus" role="status">lädt…</p>
+      <p class="muted" id="gfOff" hidden>Ohne <code>GRAINFATHER_URL</code> wird nur geloggt. Die URL steht im Grainfather-Konto beim
+        iSpindel-Gerät und wird als Umgebungsvariable gesetzt (siehe README).</p>
       <div class="gf-ctl" id="gfCtl" hidden>
         <label class="switch"><input type="checkbox" id="gfOn"> Automatisch weiterleiten</label>
         <label>max. alle <input type="number" id="gfInt" min="0" max="86400" step="1" aria-describedby="gfIntText gfIntErr"> s</label>
@@ -442,12 +456,16 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
         <span class="field-err" id="gfIntErr" hidden></span>
         <button type="button" id="gfNow" title="letzten Datensatz des gewählten Geräts sofort senden, mit aktueller Formel und Einheit">Jetzt senden</button>
       </div>
-      <div class="formula-info" id="gfInfo" role="status">&nbsp;</div>
+      <div class="formula-info" id="gfInfo" role="status" hidden></div>
+      <details class="more" id="gfMore" hidden>
+        <summary>Details</summary>
+        <div class="more-body" id="gfDetails"></div>
+      </details>
     </section>
     <section class="card-sec" aria-labelledby="gfGravTitle">
-    <h3 id="gfGravTitle">Gravity</h3>
-    <form id="gravForm">
+      <h3 class="sr-only" id="gfGravTitle">Gravity</h3>
       <div class="formula">
+        <span class="row-label" aria-hidden="true">Gravity</span>
         <div class="seg" id="gravMode" role="group" aria-label="Quelle der Gravity">
           <button type="button" data-mode="device">Wert der iSpindel</button>
           <button type="button" data-mode="formula">eigene Formel</button>
@@ -456,44 +474,44 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
           <option value="SG">als SG</option>
           <option value="P">als °Plato</option>
         </select>
-        <button type="submit" id="gravSave">Speichern</button>
       </div>
-      <div class="formula" style="margin-top:8px">
-        <input type="text" id="gravFormula" spellcheck="false" autocomplete="off" aria-label="Formel"
-               placeholder="z. B. 0.959105+0.00160272*tilt+0.0000017256799*tilt^2">
-      </div>
-      <p class="formula-help">Syntax wie in der iSpindel: Zahlen, <code>tilt</code> (Winkel), <code>temp</code>, <code>+ - * / ^</code> und Klammern.
-        Eine gespeicherte Formel bleibt erhalten, auch wenn der Wert der iSpindel durchgereicht wird.</p>
-    </form>
-    <div class="formula-info" id="gravInfo">&nbsp;</div>
-
-    <details class="calib" id="calib">
-      <summary>Kalibrieren (optional) – Formel aus Referenzmessungen berechnen</summary>
-      <p class="muted">Winkel der Spindel und den Wert eines Hydrometers oder Refraktometers als Punkte eintragen (z. B. Wasser = 1,000 SG bzw. 0 °P).
-        Beim Refraktometer während der Gärung die Alkoholkorrektur beachten. Das Ergebnis lässt sich in die Formel übernehmen und dort frei anpassen.
-        Den Winkel gibt es auch per Klick auf eine Zeile der Datentabelle.</p>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th class="num">Winkel</th><th class="num">Referenz</th><th class="opt">Notiz</th><th class="num opt">Formel ergibt</th><th class="num">Abweichung</th><th></th></tr></thead>
-          <tbody id="calRows"></tbody>
-        </table>
-      </div>
-      <form class="batch-row" id="calAdd" style="margin-top:10px" novalidate>
-        <input type="number" id="calTilt" step="0.01" min="0" max="90" placeholder="Winkel °" aria-label="Winkel" aria-describedby="calTiltErr" style="width:100px">
-        <button type="button" id="calLast" title="Winkel des letzten Empfangs">letzter Winkel</button>
-        <input type="number" id="calValue" step="any" min="0" placeholder="Referenz" aria-label="Referenzwert" aria-describedby="calValueErr" style="width:100px">
-        <select id="calUnit" aria-label="Einheit Referenz"><option value="SG">SG</option><option value="P">°P / Brix</option></select>
-        <input type="text" id="calNote" maxlength="100" placeholder="Notiz (optional)" aria-label="Notiz">
-        <button type="submit">Punkt hinzufügen</button>
-        <span class="field-err" id="calTiltErr" hidden></span>
-        <span class="field-err" id="calValueErr" hidden></span>
+      <form id="gravForm" hidden>
+        <div class="formula" style="margin-top:8px">
+          <input type="text" id="gravFormula" spellcheck="false" autocomplete="off" aria-label="Formel" aria-describedby="gravHelp"
+                 placeholder="z. B. 0.959105+0.00160272*tilt+0.0000017256799*tilt^2">
+          <button type="submit" id="gravSave">Speichern</button>
+        </div>
+        <p class="formula-help" id="gravHelp">Formel für SG aus dem Winkel, Syntax wie in der iSpindel: Zahlen, <code>tilt</code> (Winkel),
+          <code>temp</code>, <code>+ - * / ^</code> und Klammern.</p>
       </form>
-      <div class="batch-row">
-        <label>Polynom <select id="calDegree" aria-label="Grad"><option value="1">1. Grades</option><option value="2" selected>2. Grades</option><option value="3">3. Grades</option></select></label>
-        <code id="calFormula" class="muted">mindestens 3 Punkte für ein Polynom 2. Grades</code>
-        <button type="button" id="calApply" disabled>in Formel übernehmen</button>
-      </div>
-    </details>
+      <div class="formula-info" id="gravInfo" role="status">&nbsp;</div>
+
+      <details class="calib" id="calib">
+        <summary>Kalibrieren (optional)</summary>
+        <p class="muted" title="Wasser = 1,000 SG bzw. 0 °P. Beim Refraktometer während der Gärung die Alkoholkorrektur beachten. Den Winkel gibt es auch per Klick auf eine Zeile der Datentabelle.">
+          Spindel in eine Flüssigkeit mit bekanntem Wert legen, Winkel und Wert eintragen – ab 3 Punkten wird eine Formel berechnet.</p>
+        <div class="table-wrap" id="calTable" hidden>
+          <table>
+            <thead><tr><th class="num">Winkel</th><th class="num">Referenz</th><th class="opt">Notiz</th><th class="num opt">Formel ergibt</th><th class="num">Abweichung</th><th></th></tr></thead>
+            <tbody id="calRows"></tbody>
+          </table>
+        </div>
+        <form class="batch-row" id="calAdd" style="margin-top:10px" novalidate>
+          <input type="number" id="calTilt" step="0.01" min="0" max="90" placeholder="Winkel °" aria-label="Winkel" aria-describedby="calTiltErr" style="width:100px">
+          <button type="button" id="calLast" title="Winkel des letzten Empfangs">letzter Winkel</button>
+          <input type="number" id="calValue" step="any" min="0" placeholder="Referenz" aria-label="Referenzwert" aria-describedby="calValueErr" style="width:100px">
+          <select id="calUnit" aria-label="Einheit Referenz"><option value="SG">SG</option><option value="P">°P / Brix</option></select>
+          <input type="text" id="calNote" maxlength="100" placeholder="Notiz (optional)" aria-label="Notiz">
+          <button type="submit">Punkt hinzufügen</button>
+          <span class="field-err" id="calTiltErr" hidden></span>
+          <span class="field-err" id="calValueErr" hidden></span>
+        </form>
+        <div class="batch-row">
+          <select id="calDegree" aria-label="Kurvenform (Grad des Polynoms)"><option value="1">Gerade (1. Grad)</option><option value="2" selected>Kurve (2. Grad)</option><option value="3">Kurve (3. Grad)</option></select>
+          <span id="calFormula" class="muted">mindestens 3 Punkte für eine Kurve 2. Grades</span>
+          <button type="button" id="calApply" disabled>Formel übernehmen</button>
+        </div>
+      </details>
     </section>
   </details>
 
@@ -998,12 +1016,16 @@ function renderForward() {
   const c = state.config;
   $("gfCtl").hidden = !c.forwarding;
   $("gfOff").hidden = !!c.forwarding;
+  $("gfMore").hidden = !c.forwarding;
+  const flash = flashing("gfInfo");
+  $("gfInfo").hidden = !flash;
+  $("gfInfo").innerHTML = flash ?? "";
   const lastSent = c.last_forward;   // newest attempt overall, not only within the time window
   const sentAgo = lastSent && `vor ${fmtAgo(Math.max(0, Date.now() / 1000 - sentAt(lastSent)))}`;
   if (!c.forwarding) {
     $("tFwd").innerHTML = '<span class="muted">aus</span>';
     $("tFwdSub").textContent = "nur Logging, GRAINFATHER_URL nicht gesetzt";
-    $("gfInfo").innerHTML = flashing("gfInfo") ?? "&nbsp;";
+    $("gfStatus").innerHTML = statusBadge("wait", "var(--text-3)", "Nicht eingerichtet – es wird nur geloggt", true);
     renderGravSummary();
     return;
   }
@@ -1019,13 +1041,24 @@ function renderForward() {
   $("tFwdSub").textContent = !c.forward_enabled ? `nur Logging${lastSent ? ` · letzte Sendung ${sentAgo}` : ""}`
     : [lastSent && sentAgo, next].filter(Boolean).join(" · ");
 
-  // Details in the settings card.
+  // Plain-language status in the card; the technical details are folded away.
+  const nextText = wait > 0 ? `nächste frühestens in ${fmtDuration(wait)}` : "nächste mit dem nächsten Messwert";
+  const why = (r) => r.fwd_http ? `HTTP ${r.fwd_http}` : "keine Verbindung";
+  $("gfStatus").innerHTML = !c.forward_enabled
+    ? statusBadge("warn", "var(--warning-ink)", `Pausiert – Messwerte werden nur geloggt${lastSent ? ` · zuletzt gesendet ${sentAgo}` : ""}`, true)
+    : !lastSent ? statusBadge("wait", "var(--text-3)", `Noch nichts an Grainfather gesendet · ${nextText}`, true)
+    : lastSent.fwd_status === "ok" ? statusBadge("good", "var(--good)", `Zuletzt ${sentAgo} an Grainfather gesendet · ${nextText}`, true)
+    : lastSent.fwd_status === "pending" ? statusBadge("wait", "var(--text-3)", "Wird gerade an Grainfather gesendet…", true)
+    : statusBadge("bad", "var(--critical)", `Letzte Sendung ${sentAgo} fehlgeschlagen: ${why(lastSent)}`, true);
   const sent = state.readings.filter((r) => SENT.includes(r.fwd_status));
   const ok = sent.filter((r) => r.fwd_status === "ok").length;
-  const parts = [`Ziel <code>${esc(c.grainfather_url ?? "")}</code>`];
-  if (lastSent) parts.push(`letzte Sendung ${sentAgo}: ${fwdBadge(lastSent)}`);
-  if (sent.length) parts.push(`${ok} / ${sent.length} erfolgreich im Zeitraum`);
-  $("gfInfo").innerHTML = flashing("gfInfo") ?? parts.join(" · ");
+  $("gfDetails").innerHTML = [
+    `<div>Ziel <code>${esc(c.grainfather_url ?? "")}</code></div>`,
+    sent.length ? `<div>Im Zeitraum ${ok} von ${sent.length} Sendungen erfolgreich</div>` : "",
+    lastSent ? `<div>Letzte Antwort: ${fwdBadge(lastSent)}</div>` : "",
+    `<div>${c.grainfather_unit === "P" ? "Grainfather bekommt °Plato (Gerätename unverändert)."
+      : "Grainfather bekommt SG: dafür wird „,SG“ an den Gerätenamen angehängt, in der iSpindel muss nichts geändert werden."}</div>`,
+  ].join("");
   renderGravSummary();
 }
 
@@ -1057,16 +1090,18 @@ function renderIntervalText() {
     : `= ${fmtDuration(v)}` + (v < GF_MIN_GAP ? " · " + statusBadge("warn", "var(--warning-ink)", "Grainfather verwirft evtl. Daten unter 15 min", true) : "");
 }
 
-async function saveSettings(patch) {
+// Settings that apply immediately (switch, interval, gravity source and unit). Feedback goes to msgId.
+async function saveSettings(patch, msgId = "gfInfo") {
+  const rerender = msgId === "gfInfo" ? renderForward : () => updateGravityInfo();
   try {
-    const res = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
-    Object.assign(state.config, await res.json());
+    Object.assign(state.config, await postJSON("/api/settings", patch, "PUT"));
+    if (msgId !== "gfInfo") setFlash(msgId, statusBadge("good", "var(--good)", "gespeichert – gilt ab dem nächsten Empfang"), rerender);
   } catch (err) {
     console.error("Einstellungen speichern fehlgeschlagen", err);
-    setFlash("gfInfo", statusBadge("bad", "var(--critical)", `Speichern fehlgeschlagen: ${err.message}`, true), renderForward);
+    setFlash(msgId, statusBadge("bad", "var(--critical)", `Speichern fehlgeschlagen: ${err.message}`, true), rerender);
   }
   renderForward();   // controls show the server state again
+  if (msgId !== "gfInfo") renderGravity();
 }
 
 // Device status (last reception, next one due, RSSI now): independent of view and time window.
@@ -1375,21 +1410,21 @@ function renderTable(flashId) {
 }
 
 // ---------- gravity correction ----------
-let previewTimer = null, previewSeq = 0, gravityDirty = false, gravMode = "device";
+// Source and unit are saved right away; only the formula (free text) has a "Speichern" button.
+// pendingFormula: "eigene Formel" chosen while no formula is saved yet - shown, but not saved until one is entered.
+let previewTimer = null, previewSeq = 0, gravityDirty = false, pendingFormula = false, gravMode = "device";
 
 function setGravMode(mode) {
   gravMode = mode;
   setPressed("gravMode", "mode", mode);
-  $("gravFormula").classList.toggle("inactive", mode !== "formula");
+  $("gravForm").hidden = mode !== "formula";
 }
 
 function renderGravity() {
   const c = state.config;
-  if (!gravityDirty) {
-    $("gravFormula").value = c.gravity_formula ?? "";
-    $("gravUnit").value = c.grainfather_unit ?? "SG";
-    setGravMode(c.gravity_mode ?? "device");
-  }
+  if (!gravityDirty) $("gravFormula").value = c.gravity_formula ?? "";
+  $("gravUnit").value = c.grainfather_unit ?? "SG";
+  setGravMode(pendingFormula ? "formula" : c.gravity_mode ?? "device");
   renderGravSummary();
   renderMeasure();   // the tile shows the unit Grainfather gets
   if (state.readings.length || $("rows").childElementCount) { renderGravityColumns(); renderChart(); renderTable(); }
@@ -1405,26 +1440,29 @@ function renderGravSummary() {
     `${c.grainfather_unit === "P" ? "als °Plato" : "als SG"}`;
 }
 
-// Preview the formula being edited against the newest reading.
+// What Grainfather gets; in formula mode a preview of the edited formula against the newest reading.
 function updateGravityInfo(error) {
   const info = $("gravInfo"), formula = $("gravFormula").value.trim(), c = state.config;
-  const last = state.readings[state.readings.length - 1];
-  const unchanged = formula === (c.gravity_formula ?? "") && $("gravUnit").value === (c.grainfather_unit ?? "SG")
-    && gravMode === (c.gravity_mode ?? "device");
-  $("gravSave").disabled = unchanged;
+  const last = state.readings.findLast((r) => r.angle != null);
+  const unsaved = gravMode === "formula" && (formula !== (c.gravity_formula ?? "") || pendingFormula);
+  $("gravSave").disabled = !unsaved || !formula;
   $("gravFormula").setAttribute("aria-invalid", String(Boolean(error)));
   clearTimeout(previewTimer);
-  if (error) { info.innerHTML = statusBadge("bad", "var(--critical)", error); return; }
+  if (error) { info.innerHTML = statusBadge("bad", "var(--critical)", error, true); return; }
+  const unit = $("gravUnit").value === "P" ? "°Plato" : "SG";
   // A recent "saved"/"applied" message, otherwise a lasting hint while there are unsaved changes.
-  const msg = flashing("gravInfo") ?? (gravityDirty && !unchanged ? statusBadge("warn", "var(--warning-ink)", "noch nicht gespeichert") : null);
+  const msg = flashing("gravInfo") ?? (unsaved && formula ? statusBadge("warn", "var(--warning-ink)", "nicht gespeichert") : null);
   const prefix = msg ? msg + " · " : "";
-  const unitText = $("gravUnit").value === "SG" ? "Grainfather bekommt SG (Name mit „,SG“)" : "Grainfather bekommt °Plato";
-  if (!last || last.angle == null) { info.innerHTML = prefix + esc(unitText); return; }
-  if (gravMode === "device" || !formula) {
-    info.innerHTML = `${prefix}${gravMode === "formula" ? statusBadge("warn", "var(--warning-ink)", "keine Formel eingegeben") + " · " : ""}` +
-      `Wert der iSpindel wird durchgereicht: <b>${fmtNum(last.gravity, 4)}</b> · ${esc(unitText)}`;
+  if (gravMode === "device") {
+    info.innerHTML = `${prefix}Grainfather bekommt den Wert der iSpindel als ${unit}` +
+      (last?.gravity != null ? ` <span class="muted">(zuletzt ${fmtNum(last.gravity, 4)} SG)</span>` : "");
     return;
   }
+  if (!formula) {
+    info.innerHTML = prefix + statusBadge("warn", "var(--warning-ink)", "Formel eingeben und speichern – bis dahin gilt der Wert der iSpindel", true);
+    return;
+  }
+  if (!last) { info.innerHTML = `${prefix}Grainfather bekommt die eigene Formel als ${unit}`; return; }
   previewTimer = setTimeout(async () => {
     const seq = ++previewSeq;
     try {
@@ -1433,8 +1471,8 @@ function updateGravityInfo(error) {
       const data = await res.json();
       if (seq !== previewSeq) return;
       if (!res.ok) return updateGravityInfo(detailText(data, res.status, "Formel ungültig"));
-      info.innerHTML = `${prefix}Letzter Winkel <b>${fmtNum(last.angle, 2)}°</b> → <b>${fmtNum(data.sg, 4)} SG</b> ` +
-        `<span class="muted">(${fmtNum(data.plato, 2)} °P)</span> · iSpindel meldete ${fmtNum(last.gravity, 4)} · ${esc(unitText)}`;
+      info.innerHTML = `${prefix}Letzter Winkel ${fmtNum(last.angle, 2)}° → <b>${fmtNum(data.sg, 4)} SG</b> ` +
+        `<span class="muted">(${fmtNum(data.plato, 1)} °P · iSpindel ${fmtNum(last.gravity, 4)})</span>`;
     } catch (err) {
       console.error(err);
     }
@@ -1442,13 +1480,16 @@ function updateGravityInfo(error) {
 }
 
 async function saveGravity() {
-  const res = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ gravity_mode: gravMode, gravity_formula: $("gravFormula").value.trim(), grainfather_unit: $("gravUnit").value }) });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) return updateGravityInfo(detailText(data, res.status, `Speichern fehlgeschlagen (HTTP ${res.status})`));
-  Object.assign(state.config, data);
-  gravityDirty = false;
+  const formula = $("gravFormula").value.trim();
+  if (!formula) return;
+  try {
+    Object.assign(state.config, await postJSON("/api/settings", { gravity_mode: "formula", gravity_formula: formula }, "PUT"));
+  } catch (err) {
+    return updateGravityInfo(err.message);
+  }
+  gravityDirty = pendingFormula = false;
   setFlash("gravInfo", statusBadge("good", "var(--good)", "gespeichert – gilt ab dem nächsten Empfang"), () => updateGravityInfo());
+  renderForward();
   renderGravity();
 }
 
@@ -1458,7 +1499,6 @@ let calPoints = [], calFit = null, calSeq = 0;
 async function loadCalibration() {
   calPoints = (await getJSON("/api/gravity/calibration")).points;
   renderCalibration();
-  if (calPoints.length) $("calib").open = true;
 }
 
 async function saveCalibration() {
@@ -1486,13 +1526,17 @@ async function renderCalibration() {
     const ref = p.unit === "P" ? `${fmtNum(p.value, 2)} °P <span class="muted">(${fmtNum(r?.sg, 4)})</span>` : fmtNum(p.value, 4);
     return `<tr><td class="num">${fmtNum(p.tilt, 2)}°</td><td class="num">${ref}</td><td class="opt">${esc(p.note)}</td>` +
       `<td class="num opt">${r ? fmtNum(r.fit, 4) : "–"}</td>` +
-      `<td class="num">${r ? (r.delta >= 0 ? "+" : "") + fmtNum(r.delta * 1000, 1) + " Punkte" : "–"}</td>` +
+      `<td class="num">${r ? (r.delta >= 0 ? "+" : "−") + fmtNum(Math.abs(r.delta), 4) : "–"}</td>` +
       `<td><div class="actions"><button data-cal="${i}" class="danger">entfernen</button></div></td></tr>`;
-  }).join("") || `<tr><td colspan="6" class="muted">noch keine Punkte</td></tr>`;
+  }).join("");
+  $("calTable").hidden = !calPoints.length;
+  // The polynomial itself only goes into the formula field; here just how well it fits.
   if (calFit) {
-    $("calFormula").innerHTML = `${esc(calFit.formula)} <span class="muted">· Ø Abweichung ${fmtNum(calFit.rmse * 1000, 1)} Punkte (0,001 SG)</span>`;
+    $("calFormula").innerHTML = `${statusBadge("good", "var(--good)", `passt auf ±${fmtNum(calFit.rmse, 4)} SG`)} <span class="muted">(Ø Abweichung)</span>`;
+    $("calFormula").title = calFit.formula;
   } else if (!$("calFormula").textContent || calPoints.length <= degree) {
-    $("calFormula").textContent = `mindestens ${degree + 1} Punkte mit verschiedenen Winkeln für ein Polynom ${degree}. Grades`;
+    $("calFormula").textContent = `mindestens ${degree + 1} Punkte mit verschiedenen Winkeln für eine ${degree === 1 ? "Gerade" : `Kurve ${degree}. Grades`}`;
+    $("calFormula").title = "";
   }
   $("calApply").disabled = !calFit;
 }
@@ -1993,12 +2037,19 @@ $("gfInt").addEventListener("change", (ev) => {
   else fieldError("gfInt", "ganze Sekunden von 0 bis 86 400 eingeben", false);   // change also fires on blur: don't trap focus
 });
 $("gravFormula").addEventListener("input", () => { gravityDirty = true; updateGravityInfo(); });
-$("gravUnit").addEventListener("change", () => { gravityDirty = true; updateGravityInfo(); });
+$("gravUnit").addEventListener("change", (ev) => saveSettings({ grainfather_unit: ev.target.value }, "gravInfo"));
 $("gravForm").addEventListener("submit", (ev) => { ev.preventDefault(); saveGravity(); });
 $("gravMode").addEventListener("click", (ev) => {
-  const b = ev.target.closest("button"); if (!b) return;
-  gravityDirty = true; setGravMode(b.dataset.mode); updateGravityInfo();
-  if (b.dataset.mode === "formula" && !$("gravFormula").value.trim()) $("gravFormula").focus();
+  const b = ev.target.closest("button"); if (!b || b.dataset.mode === gravMode) return;
+  if (b.dataset.mode === "device") {
+    pendingFormula = false;
+    return saveSettings({ gravity_mode: "device" }, "gravInfo");
+  }
+  // A saved formula is switched on right away; without one, the formula has to be entered first.
+  if (state.config.gravity_formula) return saveSettings({ gravity_mode: "formula" }, "gravInfo");
+  pendingFormula = true;
+  setGravMode("formula"); updateGravityInfo();
+  $("gravFormula").focus();
 });
 $("calAdd").addEventListener("submit", (ev) => {
   ev.preventDefault();
@@ -2036,8 +2087,9 @@ $("calApply").addEventListener("click", () => {
   if (!calFit) return;
   $("gravFormula").value = calFit.formula;
   gravityDirty = true;
+  if (gravMode !== "formula") pendingFormula = true;   // saved together with the formula
   setGravMode("formula");
-  setFlash("gravInfo", statusBadge("warn", "var(--warning-ink)", "übernommen – noch nicht gespeichert"), () => updateGravityInfo());
+  setFlash("gravInfo", statusBadge("warn", "var(--warning-ink)", "übernommen – mit „Speichern“ aktivieren"), () => updateGravityInfo());
   updateGravityInfo();
   $("gravCard").scrollIntoView({ behavior: scrollBehavior(), block: "start" });
 });
