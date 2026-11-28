@@ -108,6 +108,13 @@ select, button, .btn {
 .formula { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .formula input[type=text] { flex: 1 1 360px; min-width: 0; font: 13px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--input-border); border-radius: 6px; padding: 5px 8px; }
 .formula input[aria-invalid="true"] { border-color: var(--critical); }
+.formula-help { margin: 6px 0 0; font-size: 12px; color: var(--text-3); }
+.formula-help code { font: 12px var(--mono); }
+details.card > summary { cursor: pointer; list-style: none; margin-bottom: 0; }
+details.card > summary::-webkit-details-marker { display: none; }
+details.card > summary h2::before { content: "▸"; display: inline-block; width: 1em; color: var(--text-3); }
+details.card[open] > summary { margin-bottom: 8px; }
+details.card[open] > summary h2::before { content: "▾"; }
 .formula-info { margin-top: 8px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .formula-info b { color: var(--text); }
 .formula input.inactive { opacity: .6; }
@@ -227,59 +234,6 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
     </div>
   </section>
 
-  <section class="card" id="gravCard">
-    <div class="card-head">
-      <h2>Gravity an Grainfather</h2>
-      <span class="hint">Formel-Syntax wie in der iSpindel: Zahlen, <code>tilt</code> (Winkel), <code>temp</code>, + − * / ^ · eine gespeicherte Formel bleibt erhalten, auch wenn der Wert der iSpindel durchgereicht wird</span>
-    </div>
-    <form id="gravForm">
-      <div class="formula">
-        <div class="seg" id="gravMode" role="group" aria-label="Quelle der Gravity">
-          <button type="button" data-mode="device">Wert der iSpindel</button>
-          <button type="button" data-mode="formula">eigene Formel</button>
-        </div>
-        <select id="gravUnit" aria-label="Einheit an Grainfather">
-          <option value="SG">als SG</option>
-          <option value="P">als °Plato</option>
-        </select>
-        <button type="submit" id="gravSave">Speichern</button>
-      </div>
-      <div class="formula" style="margin-top:8px">
-        <input type="text" id="gravFormula" spellcheck="false" autocomplete="off" aria-label="Formel"
-               placeholder="z. B. 0.959105+0.00160272*tilt+0.0000017256799*tilt^2">
-      </div>
-    </form>
-    <div class="formula-info" id="gravInfo">&nbsp;</div>
-
-    <details class="calib" id="calib">
-      <summary>Kalibrieren (optional) – Formel aus Referenzmessungen berechnen</summary>
-      <p class="muted">Winkel der Spindel und den Wert eines Hydrometers oder Refraktometers als Punkte eintragen (z. B. Wasser = 1,000).
-        Beim Refraktometer während der Gärung die Alkoholkorrektur beachten. Das Ergebnis lässt sich in die Formel übernehmen und dort frei anpassen.
-        Den Winkel gibt es auch per Klick auf eine Zeile der Datentabelle.</p>
-      <div class="table-wrap">
-        <table>
-          <thead><tr><th class="num">Winkel</th><th class="num">Referenz</th><th>Notiz</th><th class="num">Formel ergibt</th><th class="num">Abweichung</th><th></th></tr></thead>
-          <tbody id="calRows"></tbody>
-        </table>
-      </div>
-      <form class="batch-row" id="calAdd" style="margin-top:10px" novalidate>
-        <input type="number" id="calTilt" step="0.01" min="0" max="90" placeholder="Winkel °" aria-label="Winkel" aria-describedby="calTiltErr" style="width:100px">
-        <button type="button" id="calLast" title="Winkel des letzten Empfangs">letzter Winkel</button>
-        <input type="number" id="calValue" step="0.0001" min="0" placeholder="Referenz" aria-label="Referenzwert" aria-describedby="calValueErr" style="width:100px">
-        <select id="calUnit" aria-label="Einheit Referenz"><option value="SG">SG</option><option value="P">°P / Brix</option></select>
-        <input type="text" id="calNote" maxlength="100" placeholder="Notiz (optional)" aria-label="Notiz">
-        <button type="submit">Punkt hinzufügen</button>
-        <span class="field-err" id="calTiltErr" hidden></span>
-        <span class="field-err" id="calValueErr" hidden></span>
-      </form>
-      <div class="batch-row">
-        <label>Polynom <select id="calDegree" aria-label="Grad"><option value="1">1. Grades</option><option value="2" selected>2. Grades</option><option value="3">3. Grades</option></select></label>
-        <code id="calFormula" class="muted">mindestens 3 Punkte für ein Polynom 2. Grades</code>
-        <button type="button" id="calApply" disabled>in Formel übernehmen</button>
-      </div>
-    </details>
-  </section>
-
   <section class="card">
     <div class="card-head">
       <h2 id="chartTitle">RSSI (dBm)</h2>
@@ -321,10 +275,65 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
     <div class="batch-info" id="rowsNote" hidden style="margin:8px 0 0"></div>
   </section>
 
+  <details class="card" id="gravCard">
+    <summary class="card-head">
+      <h2>Gravity an Grainfather</h2>
+      <span class="hint" id="gravSummary"></span>
+    </summary>
+    <form id="gravForm">
+      <div class="formula">
+        <div class="seg" id="gravMode" role="group" aria-label="Quelle der Gravity">
+          <button type="button" data-mode="device">Wert der iSpindel</button>
+          <button type="button" data-mode="formula">eigene Formel</button>
+        </div>
+        <select id="gravUnit" aria-label="Einheit an Grainfather">
+          <option value="SG">als SG</option>
+          <option value="P">als °Plato</option>
+        </select>
+        <button type="submit" id="gravSave">Speichern</button>
+      </div>
+      <div class="formula" style="margin-top:8px">
+        <input type="text" id="gravFormula" spellcheck="false" autocomplete="off" aria-label="Formel"
+               placeholder="z. B. 0.959105+0.00160272*tilt+0.0000017256799*tilt^2">
+      </div>
+      <p class="formula-help">Syntax wie in der iSpindel: Zahlen, <code>tilt</code> (Winkel), <code>temp</code>, <code>+ - * / ^</code> und Klammern.
+        Eine gespeicherte Formel bleibt erhalten, auch wenn der Wert der iSpindel durchgereicht wird.</p>
+    </form>
+    <div class="formula-info" id="gravInfo">&nbsp;</div>
+
+    <details class="calib" id="calib">
+      <summary>Kalibrieren (optional) – Formel aus Referenzmessungen berechnen</summary>
+      <p class="muted">Winkel der Spindel und den Wert eines Hydrometers oder Refraktometers als Punkte eintragen (z. B. Wasser = 1,000).
+        Beim Refraktometer während der Gärung die Alkoholkorrektur beachten. Das Ergebnis lässt sich in die Formel übernehmen und dort frei anpassen.
+        Den Winkel gibt es auch per Klick auf eine Zeile der Datentabelle.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th class="num">Winkel</th><th class="num">Referenz</th><th>Notiz</th><th class="num">Formel ergibt</th><th class="num">Abweichung</th><th></th></tr></thead>
+          <tbody id="calRows"></tbody>
+        </table>
+      </div>
+      <form class="batch-row" id="calAdd" style="margin-top:10px" novalidate>
+        <input type="number" id="calTilt" step="0.01" min="0" max="90" placeholder="Winkel °" aria-label="Winkel" aria-describedby="calTiltErr" style="width:100px">
+        <button type="button" id="calLast" title="Winkel des letzten Empfangs">letzter Winkel</button>
+        <input type="number" id="calValue" step="0.0001" min="0" placeholder="Referenz" aria-label="Referenzwert" aria-describedby="calValueErr" style="width:100px">
+        <select id="calUnit" aria-label="Einheit Referenz"><option value="SG">SG</option><option value="P">°P / Brix</option></select>
+        <input type="text" id="calNote" maxlength="100" placeholder="Notiz (optional)" aria-label="Notiz">
+        <button type="submit">Punkt hinzufügen</button>
+        <span class="field-err" id="calTiltErr" hidden></span>
+        <span class="field-err" id="calValueErr" hidden></span>
+      </form>
+      <div class="batch-row">
+        <label>Polynom <select id="calDegree" aria-label="Grad"><option value="1">1. Grades</option><option value="2" selected>2. Grades</option><option value="3">3. Grades</option></select></label>
+        <code id="calFormula" class="muted">mindestens 3 Punkte für ein Polynom 2. Grades</code>
+        <button type="button" id="calApply" disabled>in Formel übernehmen</button>
+      </div>
+    </details>
+  </details>
+
   <section class="card">
     <div class="card-head">
       <h2>Sude &amp; Archiv</h2>
-      <span class="hint">archivierte Sude sind in der Ansicht „Aktuell“ ausgeblendet und lassen sich jederzeit wiederherstellen oder einzeln ansehen</span>
+      <span class="hint">archivierte Sude: in „Aktuell“ ausgeblendet</span>
     </div>
 
     <form class="batch-row" id="newBatchForm" novalidate>
@@ -935,6 +944,9 @@ function renderGravity() {
     $("gravUnit").value = c.grainfather_unit ?? "SG";
     setGravMode(c.gravity_mode ?? "device");
   }
+  // Collapsed summary of what is saved on the server.
+  $("gravSummary").textContent = `${c.gravity_mode === "formula" ? "eigene Formel" : "Wert der iSpindel"} · ` +
+    `${c.grainfather_unit === "P" ? "als °Plato" : "als SG"}`;
   updateGravityInfo();
 }
 
@@ -1031,7 +1043,7 @@ async function renderCalibration() {
 }
 
 function useAngleForCalibration(angle) {
-  $("calib").open = true;
+  $("gravCard").open = $("calib").open = true;
   $("calTilt").value = angle;
   $("calValue").focus();
   $("calib").scrollIntoView({ behavior: scrollBehavior(), block: "center" });
@@ -1434,6 +1446,8 @@ $("calRows").addEventListener("click", (ev) => {
   saveCalibration();
 });
 $("calDegree").addEventListener("change", renderCalibration);
+$("gravCard").open = loadPref("gravOpen", false);
+$("gravCard").addEventListener("toggle", () => savePref("gravOpen", $("gravCard").open));
 $("calApply").addEventListener("click", () => {
   if (!calFit) return;
   $("gravFormula").value = calFit.formula;

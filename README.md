@@ -27,8 +27,8 @@ iSpindel ──HTTP POST──▶ iSpindel Relay ──(gedrosselt)──▶ Gra
   da Grainfather häufigere Daten verwerfen kann)
 - **Diagramm** für RSSI, Gravity, Temperatur, Winkel und Batterie mit markierten Lücken
 - **Tabelle** aller Datensätze. Ein Klick zeigt den Roh-JSON und die Antwort von Grainfather (bzw. warum nicht gesendet wurde)
-- **Gravity an Grainfather**: Wert der iSpindel oder eigene Formel, Einheit SG/°Plato, Live-Vorschau am letzten Winkel,
-  optional Kalibrieren aus Referenzmessungen
+- **Gravity an Grainfather** (aufklappbar, zeigt eingeklappt Quelle und Einheit): Wert der iSpindel oder eigene Formel,
+  Einheit SG/°Plato, Live-Vorschau am letzten Winkel, optional Kalibrieren aus Referenzmessungen
 - **Sude & Archiv**: laufenden Sud festlegen, Zeiträume einem Sud zuordnen, archivieren, wiederherstellen, löschen
 - CSV-Export (der aktuellen Ansicht)
 
