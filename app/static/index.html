@@ -112,6 +112,7 @@ select, button, .btn {
 .tile .value .status { font-size: 20px; font-weight: 650; gap: 8px; }
 .tile .value .status svg { width: 20px; height: 20px; }
 .tile .sub { color: var(--text-2); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+.tile .sub .status { white-space: normal; }   /* long counts (e.g. "1152 verpasst in 12 Lücken") wrap inside the tile */
 
 .status { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--text); white-space: nowrap; }
 .status.wrap { white-space: normal; }   /* messages, as opposed to short status labels */
