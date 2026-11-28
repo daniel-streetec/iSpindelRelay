@@ -124,6 +124,9 @@ gesendete JSON-Body (in der Tabelle per Klick sichtbar).
 
 ## iSpindel einrichten
 
+Solange noch keine iSpindel gesendet hat, zeigt das Dashboard statt Kacheln und Diagramm genau diese Werte (mit der
+Adresse und dem Port, unter denen es gerade aufgerufen wird) und schaltet beim ersten Messwert von selbst um.
+
 Im Konfigurationsportal der iSpindel:
 
 - **Service Type:** HTTP

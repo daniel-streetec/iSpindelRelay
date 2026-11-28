@@ -117,6 +117,14 @@ select, button, .btn {
 .card { padding: 14px; margin-bottom: 16px; min-width: 0; }
 .card-sec + .card-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--grid); }
 .layout > * { min-width: 0; }
+.welcome { padding: 20px; }
+.welcome h2 { font-size: 18px; }
+.welcome p { margin: 10px 0; max-width: 75ch; }
+.setup { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 16px; margin: 12px 0; }
+.setup dt { color: var(--text-2); }
+.setup dd { margin: 0; }
+.setup code { font: 15px var(--mono); font-weight: 600; }
+body.empty-state .monitor, body.empty-state .controls, body.empty-state #selTools { display: none; }
 .formula { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
 .formula input[type=text] { flex: 1 1 360px; min-width: 0; font: 13px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--input-border); border-radius: 6px; padding: 5px 8px; }
 .formula input[aria-invalid="true"] { border-color: var(--critical); }
@@ -179,7 +187,7 @@ details.tools[open] > summary { margin-bottom: 10px; }
 .chart-wrap { position: relative; }
 #chart { display: block; width: 100%; height: 320px; touch-action: pan-y; }
 #chart text { fill: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
-.empty { color: var(--text-3); padding: 40px 0; text-align: center; }
+.empty { color: var(--text-3); padding: 20px 0; text-align: center; }
 .tooltip {
   position: absolute; pointer-events: none; background: var(--surface); color: var(--text);
   border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 12px;
@@ -307,7 +315,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
     <button type="button" id="bannerRetry">erneut versuchen</button>
   </div>
 
-  <section class="tiles" aria-label="Aktueller Stand">
+  <section class="tiles monitor" id="tiles" aria-label="Aktueller Stand">
     <div class="tile">
       <div class="label" id="tGravLabel">Gravity</div>
       <div class="value" id="tGrav">–</div>
@@ -334,7 +342,20 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
 
   <div class="layout">
   <div class="col-main">
-  <section class="card">
+  <section class="card welcome" id="welcome" hidden>
+    <h2>Noch keine iSpindel gemeldet</h2>
+    <p>Im Konfigurationsportal der iSpindel (<i>Configuration</i>) diese Werte eintragen und speichern:</p>
+    <dl class="setup">
+      <dt>Service Type</dt><dd><code>HTTP</code></dd>
+      <dt>Server Address</dt><dd><code id="wHost"></code></dd>
+      <dt>Server Port</dt><dd><code id="wPort"></code></dd>
+      <dt>Server URL</dt><dd><code>/ispindel</code></dd>
+    </dl>
+    <p class="muted">Die Seite aktualisiert sich von selbst, sobald der erste Messwert ankommt. Danach erscheinen hier
+      Kacheln, Diagramm und Tabelle.</p>
+  </section>
+
+  <section class="card monitor">
     <div class="card-head">
       <h2 id="chartTitle">RSSI (dBm)</h2>
       <div class="seg" id="metric" role="group" aria-label="Messgröße">
@@ -356,7 +377,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
     <div class="legend" id="legend"></div>
   </section>
 
-  <section class="card">
+  <section class="card monitor">
     <div class="card-head">
       <h2>Empfangene Daten</h2>
       <span class="hint">Zeit bzw. Zeile anklicken für Rohdaten und Grainfather-Antwort</span>
@@ -676,6 +697,11 @@ async function loadDevices() {
     ? state.devices.map((d) => `<option value="${esc(devKey(d.name))}">${esc(deviceLabel(d))}</option>`).join("")
     : '<option value="">keine Geräte</option>';
   sel.value = state.device;
+  // First start: instead of empty tiles and chart, show how to point the iSpindel at this server.
+  document.body.classList.toggle("empty-state", !state.devices.length);
+  $("welcome").hidden = state.devices.length > 0;
+  $("wHost").textContent = location.hostname;
+  $("wPort").textContent = location.port || (location.protocol === "https:" ? "443" : "80");
 }
 const deviceLabel = (d) => `${deviceName(devKey(d.name))} (${d.count.toLocaleString("de-DE")})`;
 // Live updates only touch the label, so an open dropdown stays open.
