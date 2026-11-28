@@ -48,6 +48,9 @@ READING_FIELDS = (
     "battery", "gravity", "gravity_corr", "interval", "rssi",
 )
 
+# Fields whose newest known value /api/devices reports per device (dashboard tiles).
+LATEST_FIELDS = ("rssi", "interval", "angle", "gravity", "gravity_corr", "temperature", "battery")
+
 # Columns added after the first release: name -> type, added to existing databases on start.
 MIGRATIONS = {"gravity_corr": "REAL", "fwd_payload": "TEXT", "batch_id": "INTEGER"}
 
@@ -125,6 +128,15 @@ class Database:
             row = self._conn.execute(
                 "SELECT MAX(received_at) FROM readings WHERE fwd_status IN ('pending', 'ok', 'error')").fetchone()
         return row[0]
+
+    def last_forward(self) -> dict | None:
+        """Status of the newest send attempt (also a manual resend of an older reading)."""
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT id, received_at, fwd_status, fwd_http, fwd_ms, fwd_at FROM readings "
+                "WHERE fwd_status IN ('pending', 'ok', 'error') "
+                "ORDER BY COALESCE(fwd_at, received_at) DESC LIMIT 1").fetchone()
+        return dict(row) if row else None
 
     def update_forward(self, reading_id: int, *, status: str, http: int | None,
                        ms: int | None, response: str | None) -> dict | None:
@@ -238,10 +250,27 @@ class Database:
         return affected
 
     def devices(self) -> list[dict]:
+        """Known devices with their newest non-empty value per field, independent of any time window.
+
+        `latest` maps each field to {"value", "at"} (missing if the device never sent it), so a partial
+        payload does not blank out the RSSI or the expected interval."""
         sql = ("SELECT device_name AS name, COUNT(*) AS count, MAX(received_at) AS last_seen "
                "FROM readings GROUP BY device_name ORDER BY last_seen DESC")
         with self._lock:
-            return [dict(r) for r in self._conn.execute(sql).fetchall()]
+            devices = [dict(r) for r in self._conn.execute(sql).fetchall()]
+            for device in devices:
+                latest = {}
+                for field in LATEST_FIELDS:
+                    row = self._conn.execute(
+                        f"SELECT {field}, temp_units, received_at FROM readings "
+                        f"WHERE device_name IS ? AND {field} IS NOT NULL ORDER BY received_at DESC LIMIT 1",
+                        (device["name"],)).fetchone()
+                    if row:
+                        latest[field] = {"value": row[0], "at": row["received_at"]}
+                        if field == "temperature":
+                            latest[field]["unit"] = row["temp_units"]
+                device["latest"] = latest
+        return devices
 
     def purge_older_than(self, cutoff: float) -> int:
         """Retention: delete old readings that are not assigned to a brew."""

@@ -19,7 +19,9 @@ iSpindel ──HTTP POST──▶ iSpindel Relay ──(gedrosselt)──▶ Gra
 ## Dashboard
 
 - **RSSI aktuell** mit Einstufung (gut ≥ −67, ok ≥ −75, schwach ≥ −85, darunter kritisch)
-- **Letzter Empfang** und wann der nächste fällig ist bzw. wie lange er überfällig ist
+- **Letzter Empfang** und wann der nächste fällig ist bzw. wie lange er überfällig ist. Beides gilt unabhängig vom
+  gewählten Zeitraum (eine verstummte Spindel wird also auch gemeldet, wenn ihr letzter Empfang länger zurückliegt),
+  und ein Datensatz mit fehlenden Feldern überschreibt nicht den zuletzt bekannten RSSI bzw. das Intervall
 - **Empfangsquote**: empfangene vs. laut Intervall erwartete Sendungen
 - **Grainfather**: letzter Sende-Status, Countdown bis zur nächsten erlaubten Sendung, Schalter + Intervall und **Jetzt senden**
   (letzter Datensatz des gewählten Geräts, sofort und mit aktueller Formel/Einheit, unabhängig von Schalter und

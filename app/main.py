@@ -264,6 +264,7 @@ def create_app(settings: Settings | None = None,
             "retention_days": settings.retention_days,
             **policy.as_dict(),
             **gravity.as_dict(),
+            "last_forward": db.last_forward(),
         }
 
     @app.put("/api/settings")

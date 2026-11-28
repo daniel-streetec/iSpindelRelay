@@ -374,3 +374,26 @@ def test_unnamed_device_filter(client):
 
     assert client.post("/api/selection/delete", json={"device": "__none__"}).json()["deleted"] == 1
     assert ids(client) == [named]
+
+
+def test_devices_report_latest_known_values(client):
+    post_at(client, 1000, RSSI=-60)
+    post_at(client, 2000, name="other")
+    client.post("/ispindel", json={"name": "iSpindel000", "angle": 30})       # partial payload, newest
+    devices = {d["name"]: d for d in client.get("/api/devices").json()}
+    latest = devices["iSpindel000"]["latest"]
+    assert devices["iSpindel000"]["count"] == 2
+    assert latest["angle"]["value"] == 30 and latest["angle"]["at"] == devices["iSpindel000"]["last_seen"]
+    assert latest["rssi"] == {"value": -60, "at": 1000}                       # last known, not blanked
+    assert latest["interval"]["value"] == 900
+    assert latest["temperature"]["unit"] == "C"
+    assert devices["other"]["latest"]["rssi"]["at"] == 2000
+
+
+def test_config_reports_last_forward(tmp_path):
+    with make_client(tmp_path, GF_URL, ok_handler, min_interval=3600) as client:
+        assert client.get("/api/config").json()["last_forward"] is None
+        first = client.post("/ispindel", json=PAYLOAD).json()["id"]
+        client.post("/ispindel", json=PAYLOAD)                                # skipped by the throttle
+        last = client.get("/api/config").json()["last_forward"]
+    assert last["id"] == first and last["fwd_status"] == "ok" and last["fwd_http"] == 200

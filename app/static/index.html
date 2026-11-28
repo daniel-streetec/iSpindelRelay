@@ -508,6 +508,21 @@ const NO_NAME = "__none__";
 const devKey = (name) => name ?? NO_NAME;
 const deviceName = (key) => key === NO_NAME ? "(ohne Namen)" : key;
 const matchesDevice = (r) => devKey(r.device_name) === state.device;
+const curDevice = () => state.devices.find((d) => devKey(d.name) === state.device);
+// Newest known value of a field for the selected device ({value, at}), independent of view and time window,
+// so a silent device or a partial payload doesn't blank out the status tiles.
+const known = (field) => curDevice()?.latest?.[field];
+const LATEST_FIELDS = ["rssi", "interval", "angle", "gravity", "gravity_corr", "temperature", "battery"];
+function noteReading(dev, r) {
+  dev.count++;
+  dev.last_seen = r.received_at;
+  dev.latest ??= {};
+  for (const f of LATEST_FIELDS) {
+    if (r[f] != null) dev.latest[f] = { value: r[f], at: r.received_at, ...(f === "temperature" ? { unit: r.temp_units } : {}) };
+  }
+}
+const SENT = ["ok", "error", "pending"];
+const sentAt = (r) => r.fwd_at ?? r.received_at;
 
 async function loadDevices() {
   state.devices = await getJSON("/api/devices");
@@ -620,17 +635,7 @@ function renderAll() {
 
 function renderTiles() {
   const rs = state.readings;
-  const last = rs[rs.length - 1];
   $("calLast").disabled = !rs.some((r) => r.angle != null);
-  if (!last) {
-    for (const id of ["tRssi", "tLast", "tRange", "tLoss"]) $(id).textContent = "–";
-    $("tRssiQ").innerHTML = $("tLastSub").innerHTML = $("tLossSub").innerHTML = "&nbsp;";
-    $("tRangeSub").textContent = "min / Ø / max";
-    renderForward();
-    return;
-  }
-  $("tRssi").innerHTML = last.rssi == null ? "–" : `${last.rssi} <small>dBm</small>`;
-  $("tRssiQ").innerHTML = rssiBadge(last.rssi);
   renderLastSeen();
 
   const rssis = rs.map((r) => r.rssi).filter((v) => v != null);
@@ -652,7 +657,7 @@ function renderTiles() {
       : statusBadge("good", "var(--good)", "keine Lücken");
   } else {
     $("tLoss").textContent = "–";
-    $("tLossSub").textContent = "zu wenig Daten";
+    $("tLossSub").textContent = rs.length ? "zu wenig Daten" : "keine Daten im Zeitraum";
   }
 
   renderForward();
@@ -671,10 +676,11 @@ function renderForward() {
   renderIntervalText();
   $("gfOn").checked = c.forward_enabled;
 
-  const sent = state.readings.filter((r) => ["ok", "error", "pending"].includes(r.fwd_status));
+  const sent = state.readings.filter((r) => SENT.includes(r.fwd_status));
   const ok = sent.filter((r) => r.fwd_status === "ok").length;
-  const lastSent = sent[sent.length - 1];
+  const lastSent = c.last_forward;   // newest attempt overall, not only within the time window
   const parts = historic() ? ["aktueller Zustand, unabhängig von der Ansicht"] : [];
+  if (lastSent) parts.push(`letzte Sendung vor ${fmtAgo(Math.max(0, Date.now() / 1000 - sentAt(lastSent)))}`);
   if (!c.forward_enabled) {
     $("tFwd").innerHTML = statusBadge("warn", "var(--warning-ink)", "pausiert");
     parts.push("automatisches Weiterleiten aus – es wird nur geloggt");
@@ -699,6 +705,7 @@ async function sendNow(btn) {
     const row = await postJSON("/api/forward/now", { device: state.device || null });
     const i = state.readings.findIndex((r) => r.id === row.id);
     if (i >= 0) state.readings[i] = row;
+    state.config.last_forward = row;
     renderTiles(); renderTable(row.id);
   } catch (err) {
     setFlash("tFwdSub", statusBadge("bad", "var(--critical)", `Senden fehlgeschlagen: ${err.message}`), renderForward);
@@ -728,26 +735,27 @@ async function saveSettings(patch) {
   renderForward();   // controls show the server state again
 }
 
+// Device status (RSSI now, last reception, next one due): independent of view and time window.
 function renderLastSeen() {
-  const last = state.readings[state.readings.length - 1];
-  if (!last) return;
-  if (historic()) {
-    const d = new Date(last.received_at * 1000);
-    $("tLast").innerHTML = `${d.toLocaleDateString("de-DE", { day: "2-digit", month: "2-digit", year: "2-digit" })} ` +
-      `<small>${d.toLocaleTimeString("de-DE", { hour: "2-digit", minute: "2-digit" })}</small>`;
-    $("tLastSub").textContent = "Sud-Ansicht – kein Empfang erwartet";
+  const dev = curDevice(), rssi = known("rssi");
+  $("tRssi").innerHTML = rssi ? `${rssi.value} <small>dBm</small>` : "–";
+  $("tRssiQ").innerHTML = !rssi ? "&nbsp;"
+    : rssiBadge(rssi.value) + (rssi.at < dev.last_seen ? ` <span class="muted">von ${fmtTime(rssi.at)}</span>` : "");
+  if (!dev) {
+    $("tLast").textContent = "–";
+    $("tLastSub").innerHTML = "&nbsp;";
     return;
   }
-  const age = Date.now() / 1000 - last.received_at;
+  const age = Math.max(0, Date.now() / 1000 - dev.last_seen);
+  const interval = known("interval")?.value;   // the newest reading may lack it (partial payload)
   $("tLast").innerHTML = `${fmtAgo(age)} <small>her</small>`;
-  if (last.interval) {
-    const due = last.interval - age;
+  if (interval) {
+    const due = interval - age, late = age > interval * 1.5;
     $("tLastSub").innerHTML = due >= 0
-      ? `nächste in ~${fmtDuration(due)} (Intervall ${fmtDuration(last.interval)})`
-      : statusBadge(age > last.interval * 1.5 ? "bad" : "warn", age > last.interval * 1.5 ? "var(--critical)" : "var(--warning-ink)",
-          `überfällig seit ${fmtDuration(-due)}`);
+      ? `nächste in ~${fmtDuration(due)} (Intervall ${fmtDuration(interval)})`
+      : statusBadge(late ? "bad" : "warn", late ? "var(--critical)" : "var(--warning-ink)", `überfällig seit ${fmtAgo(-due)}`);
   } else {
-    $("tLastSub").textContent = fmtTime(last.received_at);
+    $("tLastSub").textContent = fmtTime(dev.last_seen);
   }
 }
 
@@ -1375,7 +1383,8 @@ function connectEvents() {
   es.addEventListener("reading", async (ev) => {
     const r = JSON.parse(ev.data);
     const dev = state.devices.find((d) => devKey(d.name) === devKey(r.device_name));
-    if (dev) { dev.count++; dev.last_seen = r.received_at; updateDeviceOption(dev); }
+    if (dev) { noteReading(dev, r); updateDeviceOption(dev); }
+    if (SENT.includes(r.fwd_status)) state.config.last_forward = r;
     const batch = state.batches.find((b) => b.id === r.batch_id);
     if (batch) { batch.count++; batch.first ??= r.received_at; batch.last = r.received_at; updateBatchRow(batch); }
     if (!dev) {
@@ -1384,7 +1393,7 @@ function connectEvents() {
       await loadDevices();
       if (state.device !== before) return loadReadings();
     }
-    if (!matchesDevice(r) || !inView(r)) return;
+    if (!matchesDevice(r) || !inView(r)) return renderTiles();   // device status tiles still change
     state.readings.push(r);
     pruneWindow();
     renderTiles(); renderChart(); renderTable(r.id);
@@ -1397,6 +1406,7 @@ function connectEvents() {
   });
   es.addEventListener("update", (ev) => {
     const r = JSON.parse(ev.data);
+    if (SENT.includes(r.fwd_status)) { state.config.last_forward = r; renderForward(); }
     const i = state.readings.findIndex((x) => x.id === r.id);
     if (i < 0) return;
     state.readings[i] = r;
