@@ -489,8 +489,14 @@ def create_app(settings: Settings | None = None,
         if converted.note:
             log.warning("Gravity formula not applied: %s", converted.note)
         now = time.time()
+        # Without a device name (non-JSON post, port scanner, misconfigured device) it is not a measurement
+        # of the running brew: logged, but neither assigned to the brew nor forwarded (it would only use up
+        # the throttle window of the next real reading).
+        named = bool(fields.get("device_name"))
         if not forwarder.enabled:
             fwd_status, skip_reason = "disabled", None
+        elif not named:
+            fwd_status, skip_reason = "skipped", "Kein iSpindel-Datensatz (ohne Gerätenamen)"
         else:
             skip_reason = policy.decide(now)
             fwd_status = "skipped" if skip_reason else "pending"
@@ -503,7 +509,7 @@ def create_app(settings: Settings | None = None,
             fwd_status=fwd_status,
             fwd_response=skip_reason,
             fwd_payload=converted.body.decode("utf-8", errors="replace"),
-            batch_id=current_batch_id(),
+            batch_id=current_batch_id() if named else None,
         )
         log.info("Reading #%d from %s: RSSI=%s gravity=%s corrected=%s temp=%s battery=%s – forward: %s",
                  row["id"], fields.get("device_name"), fields.get("rssi"), fields.get("gravity"),

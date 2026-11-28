@@ -440,3 +440,19 @@ def test_broker_resyncs_slow_clients():
     for i in range(101):
         broker.publish("reading", {"id": i})
     assert queue.qsize() == 1 and queue.get_nowait().startswith("event: resync")
+
+
+def test_nameless_posts_are_not_assigned_or_forwarded(tmp_path):
+    with make_client(tmp_path, GF_URL, ok_handler, min_interval=3600) as client:
+        batch_id = client.post("/api/batches", json={"name": "IPA", "current": True}).json()["batch_id"]
+        client.post("/ispindel", content=b"not json")
+        client.post("/ispindel", json={"angle": 30, "RSSI": -70})           # JSON without a name
+        named = client.post("/ispindel", json=PAYLOAD).json()["id"]
+        rows = client.get("/api/readings", params={"view": "all"}).json()
+        batch = client.get("/api/batches").json()["batches"][0]
+
+    assert [r["batch_id"] for r in rows] == [None, None, batch_id]
+    assert [r["fwd_status"] for r in rows] == ["skipped", "skipped", "ok"]   # throttle untouched by the junk
+    assert rows[0]["fwd_response"].startswith("Kein iSpindel-Datensatz")
+    assert rows[2]["id"] == named
+    assert batch["count"] == 1

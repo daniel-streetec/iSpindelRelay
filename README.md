@@ -117,7 +117,9 @@ gesendete JSON-Body (in der Tabelle per Klick sichtbar).
 ## Sude & Archiv
 
 - **Laufender Sud**: neue Messwerte werden automatisch diesem Sud zugeordnet. *Neuer Sud…* legt einen an und setzt
-  ihn als laufend.
+  ihn als laufend. Datensätze ohne Gerätenamen (kein JSON, Portscanner, falsch eingerichtetes Gerät) werden nur
+  geloggt: kein Sud und keine Weiterleitung (Status „übersprungen“), damit sie weder den Sud verfälschen noch die
+  Drosselung für den nächsten echten Messwert verbrauchen.
 - Die **Liste** zeigt je Sud Status, Zeitraum und Anzahl. *anzeigen* öffnet die Sud-Ansicht, das Menü **⋯** enthält
   *als laufenden Sud setzen*, *archivieren*/*wiederherstellen*, *umbenennen*, *auflösen* und *mit Daten löschen*.
 - **Daten zuordnen oder löschen** (eingeklappt): Zeitraum (von/bis, optional nur das gewählte Gerät, innerhalb der
