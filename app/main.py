@@ -11,7 +11,7 @@ from typing import Any, Literal
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from . import __version__
 from .config import Settings
@@ -122,11 +122,25 @@ class SettingsUpdate(BaseModel):
     grainfather_unit: Literal["SG", "P"] | None = None
 
 
+# Plausible reference values; outside these the value was most likely typed in the wrong unit.
+SG_RANGE = (0.95, 1.2)
+PLATO_RANGE = (0.0, 40.0)
+
+
 class CalibrationPoint(BaseModel):
     tilt: float = Field(ge=0, le=90)
-    value: float = Field(gt=0)                # reference reading (hydrometer / refractometer)
+    value: float                              # reference reading (hydrometer / refractometer)
     unit: Literal["SG", "P"] = "SG"
     note: str = Field(default="", max_length=100)
+
+    @model_validator(mode="after")
+    def plausible_value(self) -> "CalibrationPoint":
+        lo, hi = SG_RANGE if self.unit == "SG" else PLATO_RANGE
+        if not lo <= self.value <= hi:
+            unit = "SG" if self.unit == "SG" else "°P"
+            de = lambda v: f"{v:g}".replace(".", ",")  # noqa: E731 - German decimal comma for the UI
+            raise ValueError(f"Referenzwert {de(self.value)} {unit} liegt außerhalb von {de(lo)}–{de(hi)} {unit}")
+        return self
 
     def sg(self) -> float:
         return plato_to_sg(self.value) if self.unit == "P" else self.value

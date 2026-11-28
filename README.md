@@ -82,7 +82,8 @@ Die Formel bleibt gespeichert, auch wenn auf „Wert der iSpindel“ zurückgesc
 nächsten Empfang, bereits geloggte Werte bleiben unverändert.
 
 **Kalibrieren (optional):** Im aufklappbaren Bereich Referenzmessungen eintragen (Winkel + Hydrometer-/Refraktometer-Wert
-in SG oder °P, z. B. Wasser = 1,000; den Winkel gibt es per Klick auf eine Tabellenzeile). Der Relay berechnet daraus ein
+in SG oder °P, z. B. Wasser = 1,000 SG bzw. 0 °P; den Winkel gibt es per Klick auf eine Tabellenzeile). Angenommen
+werden SG von 0,950 bis 1,200 und 0 bis 40 °P, typische Verwechslungen (1050 statt 1,050, SG-Wert bei °P) werden gemeldet. Der Relay berechnet daraus ein
 Polynom 1. bis 3. Grades (kleinste Quadrate) und zeigt die Abweichung je Punkt. *In Formel übernehmen* setzt es nur in
 das Formelfeld; gespeichert wird erst mit *Speichern*, die Formel lässt sich vorher frei anpassen. Die Punkte bleiben
 in der Datenbank gespeichert.

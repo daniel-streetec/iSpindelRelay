@@ -319,7 +319,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
 
     <details class="calib" id="calib">
       <summary>Kalibrieren (optional) – Formel aus Referenzmessungen berechnen</summary>
-      <p class="muted">Winkel der Spindel und den Wert eines Hydrometers oder Refraktometers als Punkte eintragen (z. B. Wasser = 1,000).
+      <p class="muted">Winkel der Spindel und den Wert eines Hydrometers oder Refraktometers als Punkte eintragen (z. B. Wasser = 1,000 SG bzw. 0 °P).
         Beim Refraktometer während der Gärung die Alkoholkorrektur beachten. Das Ergebnis lässt sich in die Formel übernehmen und dort frei anpassen.
         Den Winkel gibt es auch per Klick auf eine Zeile der Datentabelle.</p>
       <div class="table-wrap">
@@ -331,7 +331,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       <form class="batch-row" id="calAdd" style="margin-top:10px" novalidate>
         <input type="number" id="calTilt" step="0.01" min="0" max="90" placeholder="Winkel °" aria-label="Winkel" aria-describedby="calTiltErr" style="width:100px">
         <button type="button" id="calLast" title="Winkel des letzten Empfangs">letzter Winkel</button>
-        <input type="number" id="calValue" step="0.0001" min="0" placeholder="Referenz" aria-label="Referenzwert" aria-describedby="calValueErr" style="width:100px">
+        <input type="number" id="calValue" step="any" min="0" placeholder="Referenz" aria-label="Referenzwert" aria-describedby="calValueErr" style="width:100px">
         <select id="calUnit" aria-label="Einheit Referenz"><option value="SG">SG</option><option value="P">°P / Brix</option></select>
         <input type="text" id="calNote" maxlength="100" placeholder="Notiz (optional)" aria-label="Notiz">
         <button type="submit">Punkt hinzufügen</button>
@@ -1067,7 +1067,7 @@ function updateGravityInfo(error) {
         body: JSON.stringify({ formula, angle: last.angle, temperature: last.temperature }) });
       const data = await res.json();
       if (seq !== previewSeq) return;
-      if (!res.ok) return updateGravityInfo(typeof data.detail === "string" ? data.detail : "Formel ungültig");
+      if (!res.ok) return updateGravityInfo(detailText(data, res.status, "Formel ungültig"));
       info.innerHTML = `${prefix}Letzter Winkel <b>${fmtNum(last.angle, 2)}°</b> → <b>${fmtNum(data.sg, 4)} SG</b> ` +
         `<span class="muted">(${fmtNum(data.plato, 2)} °P)</span> · iSpindel meldete ${fmtNum(last.gravity, 4)} · ${esc(unitText)}`;
     } catch (err) {
@@ -1080,7 +1080,7 @@ async function saveGravity() {
   const res = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ gravity_mode: gravMode, gravity_formula: $("gravFormula").value.trim(), grainfather_unit: $("gravUnit").value }) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) return updateGravityInfo(typeof data.detail === "string" ? data.detail : `Speichern fehlgeschlagen (HTTP ${res.status})`);
+  if (!res.ok) return updateGravityInfo(detailText(data, res.status, `Speichern fehlgeschlagen (HTTP ${res.status})`));
   Object.assign(state.config, data);
   gravityDirty = false;
   setFlash("gravInfo", statusBadge("good", "var(--good)", "gespeichert – gilt ab dem nächsten Empfang"), () => updateGravityInfo());
@@ -1160,8 +1160,14 @@ async function postJSON(url, body, method = "POST") {
   const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
     signal: withTimeout() }).catch((err) => { throw new Error(errorText(err)); });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${res.status}`);
+  if (!res.ok) throw new Error(detailText(data, res.status));
   return data;
+}
+// FastAPI errors: a string, or (validation) a list of {msg} objects.
+function detailText(data, status, fallback = `HTTP ${status}`) {
+  if (typeof data?.detail === "string") return data.detail;
+  if (Array.isArray(data?.detail)) return data.detail.map((d) => String(d.msg ?? d).replace(/^Value error, /, "")).join("; ");
+  return fallback;
 }
 
 // Human-readable scope of the selection; "broad" ones (no time bounds or all devices) need an extra confirmation.
@@ -1583,9 +1589,18 @@ $("gravMode").addEventListener("click", (ev) => {
 });
 $("calAdd").addEventListener("submit", (ev) => {
   ev.preventDefault();
-  const tilt = Number($("calTilt").value), value = Number($("calValue").value);
+  const tilt = Number($("calTilt").value), value = Number($("calValue").value), unit = $("calUnit").value;
   if (!fieldError("calTilt", $("calTilt").value && tilt >= 0 && tilt <= 90 ? "" : "Winkel im Bereich 0–90° eingeben")) return;
-  if (!fieldError("calValue", $("calValue").value && value > 0 ? "" : "Referenzwert größer als 0 eingeben (SG oder °P)")) return;
+  // Same ranges as the server (SG 0.95-1.2, °P 0-40); typical slips get a hint.
+  const valueErr = $("calValue").value === "" ? "Referenzwert eingeben"
+    : unit === "SG" && value >= 950 && value <= 1200 ? `SG mit Komma eingeben, z. B. ${fmtNum(value / 1000, 3)}`
+    : unit === "SG" && value >= 0 && value <= 40 && !(value >= 0.95 && value <= 1.2) ? "SG zwischen 0,950 und 1,200 – meintest du °P?"
+    : unit === "SG" && !(value >= 0.95 && value <= 1.2) ? "SG zwischen 0,950 und 1,200 eingeben"
+    : unit === "P" && !(value >= 0 && value <= 40) ? "°P zwischen 0 und 40 eingeben" : "";
+  if (!fieldError("calValue", valueErr)) return;
+  // About 1.0 with unit °P is possible (very dry beer) but usually an SG typed with the wrong unit.
+  const btn = ev.submitter ?? $("calAdd").querySelector("[type=submit]");
+  if (unit === "P" && value >= 0.95 && value <= 1.2 && !confirmed(btn, `${fmtNum(value, 3)} °P – nicht SG?`)) return;
   calPoints.push({ tilt, value, unit: $("calUnit").value, note: $("calNote").value.trim() });
   calPoints.sort((a, b) => a.tilt - b.tilt);
   $("calTilt").value = $("calValue").value = $("calNote").value = "";
