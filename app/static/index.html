@@ -14,11 +14,13 @@
   --grid: #ebeae6;
   --text: #0b0b0b;
   --text-2: #52514e;
-  --text-3: #7a7974;
+  --text-3: #6b6a65;
+  --input-border: #8d8c86;
   --series: #2a78d6;
   --gap: rgba(208, 59, 59, 0.10);
   --good: #0ca30c;
   --warning: #fab219;
+  --warning-ink: #9a6a00;   /* warning icons/bands on light surfaces (>= 3:1) */
   --serious: #ec835a;
   --critical: #d03b3b;
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
@@ -33,6 +35,8 @@
     --text: #f0efec;
     --text-2: #c3c2b7;
     --text-3: #8f8e86;
+    --input-border: #6e6d68;
+    --warning-ink: #fab219;
     --series: #3987e5;
     --gap: rgba(230, 103, 103, 0.14);
   }
@@ -46,6 +50,8 @@
   --text: #f0efec;
   --text-2: #c3c2b7;
   --text-3: #8f8e86;
+  --input-border: #6e6d68;
+  --warning-ink: #fab219;
   --series: #3987e5;
   --gap: rgba(230, 103, 103, 0.14);
 }
@@ -72,9 +78,12 @@ select, button, .btn {
   border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; cursor: pointer;
   text-decoration: none;
 }
-.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; }
 .seg button { border: 0; border-radius: 0; border-right: 1px solid var(--border); }
-.seg button:last-child { border-right: 0; }
+.seg button:first-child { border-radius: 5px 0 0 5px; }
+.seg button:last-child { border-right: 0; border-radius: 0 5px 5px 0; }
+.seg button:focus-visible { position: relative; z-index: 1; }
+:focus-visible { outline: 2px solid var(--series); outline-offset: 2px; }
 .seg button[aria-pressed="true"] { background: var(--text); color: var(--surface); }
 
 .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 12px; margin-bottom: 16px; }
@@ -89,15 +98,15 @@ select, button, .btn {
 .status svg { flex: none; }
 .gf-ctl { display: flex; flex-wrap: wrap; gap: 6px 14px; align-items: center; margin-top: 8px; font-size: 13px; color: var(--text-2); }
 .gf-ctl label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
-.gf-ctl input[type=number] { width: 72px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
-.switch input { appearance: none; width: 30px; height: 18px; margin: 0; border-radius: 9px; background: var(--border); position: relative; cursor: pointer; transition: background .15s; }
+.gf-ctl input[type=number] { width: 72px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--input-border); border-radius: 6px; padding: 2px 6px; }
+.switch input { appearance: none; width: 30px; height: 18px; margin: 0; border-radius: 9px; background: var(--input-border); position: relative; cursor: pointer; transition: background .15s; }
 .switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); transition: left .15s; }
 .switch input:checked { background: var(--good); }
 .switch input:checked::after { left: 14px; }
 
 .card { padding: 14px; margin-bottom: 16px; }
 .formula { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.formula input[type=text] { flex: 1 1 360px; min-width: 0; font: 13px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+.formula input[type=text] { flex: 1 1 360px; min-width: 0; font: 13px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--input-border); border-radius: 6px; padding: 5px 8px; }
 .formula input[aria-invalid="true"] { border-color: var(--critical); }
 .formula-info { margin-top: 8px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .formula-info b { color: var(--text); }
@@ -106,11 +115,12 @@ select, button, .btn {
 .calib summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
 .calib p { font-size: 13px; margin: 8px 0; }
 .calib code { font: 12px var(--mono); overflow-wrap: anywhere; }
+select { border-color: var(--input-border); }
 button:disabled { opacity: .5; cursor: default; }
 .seg button:disabled { opacity: .45; }
 .batch-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; }
 .batch-row > b { min-width: 120px; }
-.batch-row input[type=text], .batch-row input[type=datetime-local] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; min-width: 0; }
+.batch-row input[type=text], .batch-row input[type=datetime-local] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--input-border); border-radius: 6px; padding: 4px 8px; min-width: 0; }
 .batch-row input[type=text] { width: 180px; }
 .batch-row label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
 .batch-info { color: var(--text-2); font-size: 13px; margin: -4px 0 12px; font-variant-numeric: tabular-nums; }
@@ -120,7 +130,7 @@ input[aria-invalid="true"] { border-color: var(--critical) !important; }
 .field-err { color: var(--critical); font-size: 12px; }
 .confirm { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: -2px 0 12px; padding: 8px 10px; font-size: 13px;
   border: 1px solid var(--critical); border-radius: 8px; background: color-mix(in srgb, var(--critical) 6%, transparent); }
-.confirm input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--border); border-radius: 6px; padding: 3px 6px; }
+.confirm input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--input-border); border-radius: 6px; padding: 3px 6px; }
 button.danger { color: var(--critical); }
 button.danger[data-armed] { background: var(--critical); color: var(--surface); border-color: var(--critical); }
 .actions { display: flex; flex-wrap: wrap; gap: 4px; }
@@ -128,7 +138,7 @@ button.danger[data-armed] { background: var(--critical); color: var(--surface); 
 .card-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 8px; }
 .card-head .hint { color: var(--text-3); font-size: 12px; }
 .chart-wrap { position: relative; }
-#chart { display: block; width: 100%; height: 320px; touch-action: none; }
+#chart { display: block; width: 100%; height: 320px; touch-action: pan-y; }
 #chart text { fill: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 .empty { color: var(--text-3); padding: 40px 0; text-align: center; }
 .tooltip {
@@ -148,6 +158,8 @@ th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid
 th { color: var(--text-2); font-weight: 600; font-size: 12px; }
 td.num, th.num { text-align: right; }
 tr.row { cursor: pointer; }
+button.link { border: 0; background: none; padding: 0; border-radius: 3px; color: inherit; font: inherit; text-decoration: underline dotted var(--text-3); text-underline-offset: 3px; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 tr.row:hover td { background: color-mix(in srgb, var(--series) 6%, transparent); }
 tr.detail td { white-space: normal; background: var(--bg); }
 pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word-break: break-all; }
@@ -155,6 +167,10 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
 .muted { color: var(--text-3); }
 .flash td { animation: flash 2s ease-out; }
 @keyframes flash { from { background: color-mix(in srgb, var(--series) 22%, transparent); } }
+@media (prefers-reduced-motion: reduce) {
+  .flash td { animation: none; }
+  .switch input, .switch input::after { transition: none; }
+}
 </style>
 </head>
 <body>
@@ -218,7 +234,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
     </div>
     <form id="gravForm">
       <div class="formula">
-        <div class="seg" id="gravMode" role="radiogroup" aria-label="Quelle der Gravity">
+        <div class="seg" id="gravMode" role="group" aria-label="Quelle der Gravity">
           <button type="button" data-mode="device">Wert der iSpindel</button>
           <button type="button" data-mode="formula">eigene Formel</button>
         </div>
@@ -279,7 +295,8 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       <span id="chartLimit" hidden></span>
     </div>
     <div class="chart-wrap" id="chartWrap">
-      <svg id="chart" role="img" aria-labelledby="chartTitle"></svg>
+      <svg id="chart" role="img" aria-labelledby="chartTitle" aria-describedby="chartDesc"></svg>
+      <p class="sr-only" id="chartDesc"></p>
       <div class="tooltip" id="tip"></div>
     </div>
     <div class="legend" id="legend"></div>
@@ -288,7 +305,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
   <section class="card">
     <div class="card-head">
       <h2>Empfangene Daten</h2>
-      <span class="hint">Zeile anklicken für Rohdaten und Grainfather-Antwort</span>
+      <span class="hint">Zeit bzw. Zeile anklicken für Rohdaten und Grainfather-Antwort</span>
     </div>
     <div class="table-wrap">
       <table>
@@ -379,7 +396,7 @@ const METRICS = {
 // RSSI quality bands (dBm). Status colors always come with an icon and a label.
 const BANDS = [
   { min: -67,  label: "gut",      color: "var(--good)" },
-  { min: -75,  label: "ok",       color: "var(--warning)" },
+  { min: -75,  label: "ok",       color: "var(--warning-ink)" },
   { min: -85,  label: "schwach",  color: "var(--serious)" },
   { min: -999, label: "kritisch", color: "var(--critical)" },
 ];
@@ -430,6 +447,7 @@ function setFlash(id, html, rerender, ms = 6000) {
   flashes[id] = { html, until: Date.now() + ms, timer: setTimeout(rerender, ms + 50) };
 }
 const flashing = (id) => flashes[id]?.until > Date.now() ? flashes[id].html : null;
+const scrollBehavior = () => matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 const band = (rssi) => BANDS.find((b) => rssi >= b.min);
 
@@ -534,7 +552,7 @@ async function loadReadings() {
   $("csv").href = "/api/readings.csv?" + params;
   const truncated = state.readings.length >= READINGS_LIMIT;
   $("chartLimit").hidden = !truncated;
-  $("chartLimit").innerHTML = truncated ? statusBadge("warn", "var(--warning)",
+  $("chartLimit").innerHTML = truncated ? statusBadge("warn", "var(--warning-ink)",
     `nur die neuesten ${READINGS_LIMIT.toLocaleString("de-DE")} Datensätze geladen – vollständig per CSV`) : "";
   renderAll();
   updateSelection();
@@ -630,7 +648,7 @@ function renderForward() {
   const lastSent = sent[sent.length - 1];
   const parts = historic() ? ["aktueller Zustand, unabhängig von der Ansicht"] : [];
   if (!c.forward_enabled) {
-    $("tFwd").innerHTML = statusBadge("warn", "var(--warning)", "pausiert");
+    $("tFwd").innerHTML = statusBadge("warn", "var(--warning-ink)", "pausiert");
     parts.push("Master-Switch aus – es wird nur geloggt");
   } else {
     $("tFwd").innerHTML = lastSent ? fwdBadge(lastSent) : '<span class="muted">noch nichts gesendet</span>';
@@ -690,7 +708,7 @@ function renderLastSeen() {
     const due = last.interval - age;
     $("tLastSub").innerHTML = due >= 0
       ? `nächste in ~${fmtDuration(due)} (Intervall ${fmtDuration(last.interval)})`
-      : statusBadge(age > last.interval * 1.5 ? "bad" : "warn", age > last.interval * 1.5 ? "var(--critical)" : "var(--warning)",
+      : statusBadge(age > last.interval * 1.5 ? "bad" : "warn", age > last.interval * 1.5 ? "var(--critical)" : "var(--warning-ink)",
           `überfällig seit ${fmtDuration(-due)}`);
   } else {
     $("tLastSub").textContent = fmtTime(last.received_at);
@@ -739,6 +757,7 @@ function renderChart() {
   if (points.length === 0) {
     svg("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, el).textContent = "Noch keine Daten im Zeitraum";
     $("legend").innerHTML = "";
+    $("chartDesc").textContent = "Noch keine Daten im Zeitraum.";
     return;
   }
 
@@ -752,6 +771,12 @@ function renderChart() {
 
   const vals = points.map((p) => p[state.metric]);
   let lo = Math.min(...vals), hi = Math.max(...vals);
+  // Text alternative for screen readers; the data table below holds the individual values.
+  const unit = state.metric === "temperature" ? tempUnit(points[points.length - 1]) : metric.unit;
+  const val = (v) => fmtUnit(v, metric.digits, unit).trim();
+  const range = batchView() ? `Sud „${batchName(state.view)}“` : state.hours ? `letzte ${$("range").querySelector(`[data-h="${state.hours}"]`)?.textContent ?? `${state.hours} h`}` : "alle Daten";
+  $("chartDesc").textContent = `${range}: ${points.length.toLocaleString("de-DE")} Werte, min ${val(lo)}, max ${val(hi)}, ` +
+    `letzter ${val(vals[vals.length - 1])}, ${findGaps(state.readings).gaps.length} Lücken.`;
   if (state.metric === "rssi") { lo = Math.min(lo - 5, -90); hi = Math.max(hi + 5, -50); }
   else { const pad = (hi - lo) * 0.1 || Math.abs(hi) * 0.02 || 1; lo -= pad; hi += pad; }
   const ystep = niceStep(hi - lo, Math.max(3, Math.floor(ih / 45)));
@@ -857,7 +882,7 @@ function onChartLeave() {
 
 function rowHTML(r) {
   return `<tr class="row" data-id="${r.id}">` +
-    `<td>${fmtTime(r.received_at)}</td><td>${esc(r.device_name ?? "–")}${r.batch_id != null && !batchView() ? ` <span class="muted">· ${esc(batchName(r.batch_id))}</span>` : ""}</td>` +
+    `<td><button type="button" class="link" aria-expanded="${state.open.has(r.id)}" aria-controls="detail-${r.id}">${fmtTime(r.received_at)}</button></td><td>${esc(r.device_name ?? "–")}${r.batch_id != null && !batchView() ? ` <span class="muted">· ${esc(batchName(r.batch_id))}</span>` : ""}</td>` +
     `<td class="num">${r.rssi ?? "–"} ${r.rssi != null ? rssiBadge(r.rssi) : ""}</td>` +
     `<td class="num">${fmtNum(r.angle, 2)}</td><td class="num">${fmtNum(r.gravity, 4)}</td><td class="num">${fmtNum(r.gravity_corr, 4)}</td>` +
     `<td class="num">${esc(fmtUnit(r.temperature, 1, tempUnit(r)))}</td>` +
@@ -869,7 +894,7 @@ function detailHTML(r) {
   try { raw = JSON.stringify(JSON.parse(r.raw), null, 2); } catch { /* keep as-is */ }
   let sent = r.fwd_payload ?? "";
   try { sent = JSON.stringify(JSON.parse(sent), null, 2); } catch { /* keep as-is */ }
-  return `<tr class="detail" data-detail="${r.id}"><td colspan="10"><div class="detail-grid">` +
+  return `<tr class="detail" id="detail-${r.id}" data-detail="${r.id}"><td colspan="10"><div class="detail-grid">` +
     `<div><b>Empfangen</b> <span class="muted">von ${esc(r.remote_addr)} auf ${esc(r.path)}</span><pre>${esc(raw)}</pre>` +
     (r.angle != null ? `<button data-calangle="${r.angle}">Winkel ${fmtNum(r.angle, 2)}° zum Kalibrieren verwenden</button>` : "") + `</div>` +
     `<div><b>An Grainfather</b> <span class="muted">${["ok", "error", "pending"].includes(r.fwd_status) ? "gesendet" : "wäre gesendet worden"}</span><pre>${esc(sent || "–")}</pre></div>` +
@@ -879,7 +904,13 @@ function detailHTML(r) {
 }
 function renderTable(flashId) {
   const rows = state.readings.slice(-TABLE_LIMIT).reverse();
+  // Rebuilding the rows must not lose keyboard focus (live readings re-render the table).
+  const active = $("rows").contains(document.activeElement) ? document.activeElement : null;
+  const focusId = active?.closest("[data-id], [data-detail]")?.dataset;
+  const focusSel = !focusId ? null : focusId.id ? `tr.row[data-id="${focusId.id}"] button.link`
+    : `tr.detail[data-detail="${focusId.detail}"] button[data-calangle]`;
   $("rows").innerHTML = rows.map((r) => rowHTML(r) + (state.open.has(r.id) ? detailHTML(r) : "")).join("");
+  if (focusSel) $("rows").querySelector(focusSel)?.focus({ preventScroll: true });
   $("noRows").hidden = rows.length > 0;
   const total = state.readings.length;
   $("rowsNote").hidden = total <= TABLE_LIMIT;
@@ -918,12 +949,12 @@ function updateGravityInfo(error) {
   clearTimeout(previewTimer);
   if (error) { info.innerHTML = statusBadge("bad", "var(--critical)", error); return; }
   // A recent "saved"/"applied" message, otherwise a lasting hint while there are unsaved changes.
-  const msg = flashing("gravInfo") ?? (gravityDirty && !unchanged ? statusBadge("warn", "var(--warning)", "noch nicht gespeichert") : null);
+  const msg = flashing("gravInfo") ?? (gravityDirty && !unchanged ? statusBadge("warn", "var(--warning-ink)", "noch nicht gespeichert") : null);
   const prefix = msg ? msg + " · " : "";
   const unitText = $("gravUnit").value === "SG" ? "Grainfather bekommt SG (Name mit „,SG“)" : "Grainfather bekommt °Plato";
   if (!last || last.angle == null) { info.innerHTML = prefix + esc(unitText); return; }
   if (gravMode === "device" || !formula) {
-    info.innerHTML = `${prefix}${gravMode === "formula" ? statusBadge("warn", "var(--warning)", "keine Formel eingegeben") + " · " : ""}` +
+    info.innerHTML = `${prefix}${gravMode === "formula" ? statusBadge("warn", "var(--warning-ink)", "keine Formel eingegeben") + " · " : ""}` +
       `Wert der iSpindel wird durchgereicht: <b>${fmtNum(last.gravity, 4)}</b> · ${esc(unitText)}`;
     return;
   }
@@ -1003,7 +1034,7 @@ function useAngleForCalibration(angle) {
   $("calib").open = true;
   $("calTilt").value = angle;
   $("calValue").focus();
-  $("calib").scrollIntoView({ behavior: "smooth", block: "center" });
+  $("calib").scrollIntoView({ behavior: scrollBehavior(), block: "center" });
 }
 
 // ---------- brews (Sude) & archive ----------
@@ -1140,7 +1171,7 @@ function syncAssignForm() {
   $("assignArchive").parentElement.hidden = t === "none";
   const endsCurrent = t !== "none" && t !== "new" && Number(t) === state.currentBatch && $("assignArchive").checked;
   $("assignHint").hidden = !endsCurrent;
-  $("assignHint").innerHTML = endsCurrent ? statusBadge("warn", "var(--warning)", "beendet den laufenden Sud") : "";
+  $("assignHint").innerHTML = endsCurrent ? statusBadge("warn", "var(--warning-ink)", "beendet den laufenden Sud") : "";
 }
 
 // Destructive buttons need a second click within 4 s.
@@ -1232,7 +1263,7 @@ $("batchRows").addEventListener("click", (ev) => {
   switch (btn.dataset.act) {
     case "show":
       state.view = id; savePref("view", id); renderViewSelect(); loadReadings();
-      document.querySelector("header").scrollIntoView({ behavior: "smooth" });
+      document.querySelector("header").scrollIntoView({ behavior: scrollBehavior() });
       return;
     case "archive": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: true }, "PATCH"), "batchMsg");
     case "restore": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: false }, "PATCH"), "batchMsg");
@@ -1408,9 +1439,9 @@ $("calApply").addEventListener("click", () => {
   $("gravFormula").value = calFit.formula;
   gravityDirty = true;
   setGravMode("formula");
-  setFlash("gravInfo", statusBadge("warn", "var(--warning)", "übernommen – noch nicht gespeichert"), () => updateGravityInfo());
+  setFlash("gravInfo", statusBadge("warn", "var(--warning-ink)", "übernommen – noch nicht gespeichert"), () => updateGravityInfo());
   updateGravityInfo();
-  $("gravCard").scrollIntoView({ behavior: "smooth", block: "start" });
+  $("gravCard").scrollIntoView({ behavior: scrollBehavior(), block: "start" });
 });
 setInterval(() => { renderLastSeen(); renderForward(); }, 5000);
 setInterval(() => {   // keep the time window sliding
