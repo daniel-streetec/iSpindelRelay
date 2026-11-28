@@ -105,6 +105,10 @@ Polynom 1. bis 3. Grades (kleinste Quadrate) und zeigt die Abweichung je Punkt. 
 das Formelfeld; gespeichert wird erst mit *Speichern*, die Formel lässt sich vorher frei anpassen. Die Punkte bleiben
 in der Datenbank gespeichert.
 
+Das Dashboard zeigt die Gravity in der Einheit, die Grainfather bekommt (SG oder °P), die jeweils andere steht im
+Tooltip bzw. in der Kachel. Solange nur der Wert der iSpindel durchgereicht wird (beide Werte gleich), gibt es nur eine
+Reihe „Gravity“ statt „Gravity korr.“ und „Gravity iSpindel“.
+
 Geloggt werden beide Werte (`gravity` = iSpindel, `gravity_corr` = korrigiert) sowie der tatsächlich an Grainfather
 gesendete JSON-Body (in der Tabelle per Klick sichtbar).
 

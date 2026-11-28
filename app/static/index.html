@@ -222,6 +222,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
 .muted { color: var(--text-3); }
 .m-only { display: none; }
+table.one-gravity .c-grav-dev { display: none; }
 .flash td { animation: flash 2s ease-out; }
 @keyframes flash { from { background: color-mix(in srgb, var(--series) 22%, transparent); } }
 /* Touch targets: at least 24 px everywhere (WCAG 2.5.8), 44 px on touch screens. */
@@ -393,7 +394,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
       <table>
         <thead><tr>
           <th>Zeit</th><th>Gerät</th><th class="num">RSSI</th><th class="num">Winkel</th>
-          <th class="num">Gravity</th><th class="num">korr.</th><th class="num">Temp.</th><th class="num">Batterie</th>
+          <th class="num c-grav-dev" id="thGravDev">iSpindel</th><th class="num" id="thGravCorr">korr.</th><th class="num">Temp.</th><th class="num">Batterie</th>
           <th class="num">Intervall</th><th>Grainfather</th>
         </tr></thead>
         <tbody id="rows"></tbody>
@@ -549,12 +550,41 @@ const READINGS_LIMIT = 20000;   // newest rows the dashboard loads; the CSV expo
 
 const METRICS = {
   rssi:        { label: "RSSI (dBm)", unit: "dBm", digits: 0 },
-  gravity_corr: { label: "Gravity korrigiert (SG)", unit: "", digits: 4 },
+  gravity_corr: { label: "Gravity korrigiert", unit: "", digits: 4 },   // unit/digits: gravUnit()
   gravity:     { label: "Gravity laut iSpindel", unit: "", digits: 4 },
   temperature: { label: "Temperatur", unit: "°", digits: 1 },   // unit comes from the readings (temp_units)
   angle:       { label: "Winkel (°)", unit: "°", digits: 2 },
   battery:     { label: "Batterie (V)", unit: "V", digits: 2 },
 };
+
+// Gravity is shown in the unit Grainfather gets (SG or °P); with the iSpindel's own value as the only
+// source (no formula, nothing corrected in the loaded data) there is just one gravity series.
+const GRAVITY_METRICS = ["gravity_corr", "gravity"];
+const gravUnit = () => state.config.grainfather_unit === "P" ? { unit: "°P", digits: 1, p: true } : { unit: "SG", digits: 4, p: false };
+const fmtGrav = (sg) => sg == null ? "–" : gravUnit().p ? fmtNum(sgToPlato(sg), 1) : fmtNum(sg, 4);
+const fmtGravOther = (sg) => sg == null ? "–" : gravUnit().p ? `${fmtNum(sg, 4)} SG` : `${fmtNum(sgToPlato(sg), 1)} °P`;
+const oneGravity = () => state.config.gravity_mode !== "formula" &&
+  !state.readings.some((r) => r.gravity != null && r.gravity_corr != null && Math.abs(r.gravity - r.gravity_corr) > 1e-6);
+function metricValue(p) {
+  const v = p[state.metric];
+  return v != null && GRAVITY_METRICS.includes(state.metric) && gravUnit().p ? sgToPlato(v) : v;
+}
+function metricTitle(last) {
+  if (state.metric === "temperature") return `Temperatur (${tempUnit(last)})`;
+  if (state.metric === "gravity_corr") return `${oneGravity() ? "Gravity" : "Gravity korrigiert"} (${gravUnit().unit})`;
+  if (state.metric === "gravity") return `Gravity laut iSpindel (${gravUnit().unit})`;
+  return METRICS[state.metric].label;
+}
+// Metric buttons and table columns: a single "Gravity" when both values are the same.
+function renderGravityColumns() {
+  const one = oneGravity();
+  if (one && state.metric === "gravity") { state.metric = "gravity_corr"; setPressed("metric", "m", state.metric); }
+  $("metric").querySelector('[data-m="gravity"]').hidden = one;
+  $("metric").querySelector('[data-m="gravity_corr"]').textContent = one ? "Gravity" : "Gravity korr.";
+  $("rows").closest("table").classList.toggle("one-gravity", one);
+  $("thGravCorr").textContent = one ? `Gravity (${gravUnit().unit})` : `korr. (${gravUnit().unit})`;
+  $("thGravDev").textContent = `iSpindel (${gravUnit().unit})`;
+}
 
 // RSSI quality bands (dBm). Status colors always come with an icon and a label.
 const BANDS = [
@@ -831,6 +861,7 @@ function findGaps(readings) {
 
 // ---------- rendering ----------
 function renderAll() {
+  renderGravityColumns();
   renderTiles();
   renderChart();
   renderTable();
@@ -1013,7 +1044,7 @@ function renderChart() {
   el.replaceChildren();
   const metric = METRICS[state.metric];
   const points = state.readings.filter((r) => r[state.metric] != null);
-  $("chartTitle").textContent = state.metric === "temperature" ? `${metric.label} (${tempUnit(points[points.length - 1])})` : metric.label;
+  $("chartTitle").textContent = metricTitle(points[points.length - 1]);
   const W = el.clientWidth, H = el.clientHeight;
   const m = { l: 44, r: 12, t: 10, b: 26 };
   chartGeom = null;
@@ -1054,11 +1085,12 @@ function renderChart() {
   $("chartZoomReset").textContent = zoom === "manual" ? "zurücksetzen" : "ganzes Fenster";
 
   const inWindow = points.filter((p) => p.received_at >= t0 && p.received_at <= t1);
-  const vals = (inWindow.length ? inWindow : points).map((p) => p[state.metric]);
+  const vals = (inWindow.length ? inWindow : points).map((p) => metricValue(p));
   let lo = Math.min(...vals), hi = Math.max(...vals);
   // Text alternative for screen readers; the data table below holds the individual values.
-  const unit = state.metric === "temperature" ? tempUnit(points[points.length - 1]) : metric.unit;
-  const val = (v) => fmtUnit(v, metric.digits, unit).trim();
+  const isGrav = GRAVITY_METRICS.includes(state.metric);
+  const unit = state.metric === "temperature" ? tempUnit(points[points.length - 1]) : isGrav ? gravUnit().unit : metric.unit;
+  const val = (v) => fmtUnit(v, isGrav ? gravUnit().digits : metric.digits, unit).trim();
   const range = batchView() ? `Sud „${batchName(state.view)}“` : state.hours ? `letzte ${$("range").querySelector(`[data-h="${state.hours}"]`)?.textContent ?? `${state.hours} h`}` : "alle Daten";
   $("chartDesc").textContent = `${range}: ${points.length.toLocaleString("de-DE")} Werte, min ${val(lo)}, max ${val(hi)}, ` +
     `letzter ${val(vals[vals.length - 1])}, ${findGaps(state.readings).gaps.length} Lücken.`;
@@ -1109,14 +1141,14 @@ function renderChart() {
   let d = "";
   points.forEach((p, i) => {
     const cmd = i === 0 || gapStarts.has(points[i - 1].received_at) ? "M" : "L";
-    d += `${cmd}${x(p.received_at).toFixed(1)},${y(p[state.metric]).toFixed(1)}`;
+    d += `${cmd}${x(p.received_at).toFixed(1)},${y(metricValue(p)).toFixed(1)}`;
   });
   svg("path", { d, fill: "none", stroke: "var(--series)", "stroke-width": 2, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
   // Isolated points (between two gaps) would be invisible as a line - always draw markers when sparse.
   const showDots = points.length <= 150;
   points.forEach((p, i) => {
     const isolated = (i === 0 || gapStarts.has(points[i - 1].received_at)) && (i === points.length - 1 || gapStarts.has(p.received_at));
-    if (showDots || isolated) svg("circle", { cx: x(p.received_at), cy: y(p[state.metric]), r: 3, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 1.5 }, g);
+    if (showDots || isolated) svg("circle", { cx: x(p.received_at), cy: y(metricValue(p)), r: 3, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 1.5 }, g);
   });
 
   // Hover layer
@@ -1141,7 +1173,7 @@ function onChartMove(ev) {
   let lo = 0, hi = points.length - 1;
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (x(points[mid].received_at) < px) lo = mid; else hi = mid; }
   const p = Math.abs(x(points[lo].received_at) - px) <= Math.abs(x(points[hi].received_at) - px) ? points[lo] : points[hi];
-  const cx = x(p.received_at), cy = y(p[state.metric]);
+  const cx = x(p.received_at), cy = y(metricValue(p));
   cross.setAttribute("x1", cx); cross.setAttribute("x2", cx); cross.setAttribute("visibility", "visible");
   focus.setAttribute("cx", cx); focus.setAttribute("cy", cy); focus.setAttribute("visibility", "visible");
 
@@ -1150,7 +1182,8 @@ function onChartMove(ev) {
   tip.innerHTML =
     `<div class="t">${fmtTime(p.received_at)}</div>` +
     `RSSI <b>${fmtUnit(p.rssi, 0, "dBm")}</b> ${p.rssi != null ? rssiBadge(p.rssi) : ""}<br>` +
-    `Gravity <b>${fmtNum(p.gravity_corr, 4)}</b> <span class="muted">(iSpindel ${fmtNum(p.gravity, 4)})</span> · Temp <b>${fmtUnit(p.temperature, 1, tempUnit(p))}</b><br>` +
+    `Gravity <b>${fmtGrav(p.gravity_corr)}${p.gravity_corr != null ? " " + gravUnit().unit : ""}</b> <span class="muted">(${fmtGravOther(p.gravity_corr)}` +
+      `${oneGravity() ? "" : ` · iSpindel ${fmtGrav(p.gravity)}`})</span> · Temp <b>${fmtUnit(p.temperature, 1, tempUnit(p))}</b><br>` +
     `Winkel <b>${fmtUnit(p.angle, 2, "°")}</b> · Batterie <b>${fmtUnit(p.battery, 2, "V")}</b><br>` +
     `Grainfather ${fwdBadge(p)}` +
     (inGap ? `<div style="margin-top:4px">${statusBadge("warn", "var(--critical)", `Lücke ${fmtDuration(inGap.to - inGap.from)}, ~${inGap.missed} verpasst`)}</div>` : "");
@@ -1210,7 +1243,7 @@ function rowHTML(r) {
     `<td class="c-time"><button type="button" class="link" aria-expanded="${state.open.has(r.id)}" aria-controls="detail-${r.id}">${fmtTime(r.received_at)}</button></td>` +
     `<td class="opt">${esc(r.device_name ?? "–")}${r.batch_id != null && !batchView() ? ` <span class="muted">· ${esc(batchName(r.batch_id))}</span>` : ""}</td>` +
     `<td class="num c-rssi">${r.rssi == null ? "–" : `${r.rssi}<span class="m-only"> dBm</span> ${rssiBadge(r.rssi)}`}</td>` +
-    `<td class="num opt">${fmtNum(r.angle, 2)}</td><td class="num opt">${fmtNum(r.gravity, 4)}</td><td class="num c-corr">${fmtNum(r.gravity_corr, 4)}</td>` +
+    `<td class="num opt">${fmtNum(r.angle, 2)}</td><td class="num opt c-grav-dev">${fmtGrav(r.gravity)}</td><td class="num c-corr">${fmtGrav(r.gravity_corr)}<span class="m-only">${r.gravity_corr != null ? " " + gravUnit().unit : ""}</span></td>` +
     `<td class="num c-temp">${esc(fmtUnit(r.temperature, 1, tempUnit(r)))}</td>` +
     `<td class="num opt">${fmtUnit(r.battery, 2, "V")}</td><td class="num opt">${r.interval ? fmtDuration(r.interval) : "–"}</td>` +
     `<td class="c-fwd">${fwdBadge(r)}</td></tr>`;
@@ -1266,6 +1299,7 @@ function renderGravity() {
   }
   renderGravSummary();
   renderMeasure();   // the tile shows the unit Grainfather gets
+  if (state.readings.length || $("rows").childElementCount) { renderGravityColumns(); renderChart(); renderTable(); }
   updateGravityInfo();
 }
 
