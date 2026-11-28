@@ -494,6 +494,16 @@ async function loadReadings() {
   updateSelection();
 }
 
+// Live readings are appended, so drop the ones that slid out of the time window. Returns true if any were dropped.
+function pruneWindow() {
+  if (!state.hours || batchView()) return false;
+  const since = Date.now() / 1000 - state.hours * 3600;
+  const keep = state.readings.findIndex((r) => r.received_at >= since);
+  const drop = keep < 0 ? state.readings.length : keep;
+  if (drop) state.readings.splice(0, drop);
+  return drop > 0;
+}
+
 // Missed transmissions: a delta longer than 1.5 x the device's own interval.
 function findGaps(readings) {
   const gaps = [];
@@ -1185,6 +1195,7 @@ function connectEvents() {
     }
     if (name !== state.device || !inView(r)) return;
     state.readings.push(r);
+    pruneWindow();
     renderTiles(); renderChart(); renderTable(r.id);
     updateGravityInfo();   // the preview uses the newest angle
   });
@@ -1282,7 +1293,11 @@ $("calApply").addEventListener("click", () => {
   $("gravCard").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 setInterval(() => { renderLastSeen(); renderForward(); }, 5000);
-setInterval(() => { if (state.hours) renderChart(); }, 60000);   // keep the time window sliding
+setInterval(() => {   // keep the time window sliding
+  if (!state.hours || batchView()) return;
+  if (pruneWindow()) { renderTiles(); renderTable(); }
+  renderChart();
+}, 60000);
 
 (async function init() {
   setPressed("range", "h", state.hours);
