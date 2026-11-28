@@ -1160,10 +1160,11 @@ function svg(tag, attrs, parent) {
   return el;
 }
 
-const TIME_STEPS = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 604800];
+const TIME_STEPS = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200, 86400, 172800, 259200, 604800, 1209600];
 function timeTicks(t0, t1, maxTicks) {
   const step = TIME_STEPS.find((s) => (t1 - t0) / s <= maxTicks) ?? 2592000;
-  const offset = new Date().getTimezoneOffset() * 60;   // align ticks to local midnight / hours
+  // Align ticks to local midnight / hours; weeks start on Monday (the Unix epoch was a Thursday).
+  const offset = new Date().getTimezoneOffset() * 60 + (step % 604800 === 0 ? 4 * 86400 : 0);
   const ticks = [];
   for (let t = Math.ceil((t0 - offset) / step) * step + offset; t <= t1; t += step) ticks.push(t);
   return { ticks, step };
