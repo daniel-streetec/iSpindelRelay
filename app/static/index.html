@@ -588,12 +588,12 @@ let tableRows = TABLE_PAGE;
 const READINGS_LIMIT = 20000;   // newest rows the dashboard loads; the CSV export has everything
 
 const METRICS = {
-  rssi:        { label: "RSSI (dBm)", unit: "dBm", digits: 0 },
-  gravity_corr: { label: "Gravity korrigiert", unit: "", digits: 4 },   // unit/digits: gravUnit()
-  gravity:     { label: "Gravity laut iSpindel", unit: "", digits: 4 },
-  temperature: { label: "Temperatur", unit: "°", digits: 1 },   // unit comes from the readings (temp_units)
-  angle:       { label: "Winkel (°)", unit: "°", digits: 2 },
-  battery:     { label: "Batterie (V)", unit: "V", digits: 2 },
+  rssi:        { label: "RSSI (dBm)", name: "RSSI", unit: "dBm", digits: 0 },
+  gravity_corr: { label: "Gravity korrigiert", name: "Gravity", unit: "", digits: 4 },   // unit/digits: gravUnit()
+  gravity:     { label: "Gravity laut iSpindel", name: "Gravity (iSpindel)", unit: "", digits: 4 },
+  temperature: { label: "Temperatur", name: "Temperatur", unit: "°", digits: 1 },   // unit comes from the readings (temp_units)
+  angle:       { label: "Winkel (°)", name: "Winkel", unit: "°", digits: 2 },
+  battery:     { label: "Batterie (V)", name: "Batterie", unit: "V", digits: 2 },
 };
 
 // Gravity is shown in the unit Grainfather gets (SG or °P); with the iSpindel's own value as the only
@@ -799,7 +799,7 @@ function windowHours() {
   const b = runningBrew();
   if (!b) return 24;
   const span = Date.now() / 1000 - b.first;
-  return (span + Math.max(600, span * 0.02)) / 3600;   // a little room before the first reading
+  return (span + Math.min(3600, Math.max(60, span * 0.02))) / 3600;   // a little room before the first reading
 }
 
 // Does a reading belong to the current view?
@@ -1200,9 +1200,12 @@ function renderChart() {
   el.setAttribute("viewBox", `0 0 ${W} ${H}`);
 
   if (points.length === 0) {
-    svg("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, el).textContent = "Noch keine Daten im Zeitraum";
+    // Readings without this metric (partial payloads, non-JSON posts) are still in the table below.
+    const text = state.readings.length ? `Keine ${METRICS[state.metric].name}-Werte im Zeitraum` : "Noch keine Daten im Zeitraum";
+    svg("text", { x: W / 2, y: H / 2, "text-anchor": "middle" }, el).textContent = text;
     $("legend").innerHTML = "";
-    $("chartDesc").textContent = "Noch keine Daten im Zeitraum.";
+    $("chartDesc").textContent = text + ".";
+    $("chartZoom").hidden = true;   // a hint from the previous render would be stale
     return;
   }
 
@@ -1215,12 +1218,13 @@ function renderChart() {
   // Zoom: a range dragged with the mouse, or automatically onto the data when it covers less than 20 % of
   // the window (fresh brew or device); "ganzes Fenster" turns the automatic zoom off until the next load.
   let zoom = null;
+  const first = points[0].received_at, last = points[points.length - 1].received_at;
   if (chartZoom) {
     const c = (chartZoom.t0 + chartZoom.t1) / 2, half = Math.max(60, (chartZoom.t1 - chartZoom.t0) / 2);   // at least 2 min
     t0 = c - half; t1 = c + half; zoom = "manual";
   }
   else if (!chartFullWindow && hours) {
-    const first = points[0].received_at, last = points[points.length - 1].received_at, span = last - first;
+    const span = last - first;
     if (span < (t1 - t0) * 0.2) {
       const pad = Math.max(span * 0.05, 120);
       t0 = Math.max(t0, first - pad);
@@ -1228,7 +1232,11 @@ function renderChart() {
       zoom = "auto";
     }
   }
-  if (t1 - t0 < 600 && zoom !== "manual") t0 = t1 - 600;
+  // At least 10 min; around the data when zoomed onto them (or a short brew), so they don't stick to the right edge.
+  if (t1 - t0 < 600 && zoom !== "manual") {
+    if (zoom === "auto" || batchView()) t1 = Math.min(now, (first + last) / 2 + 300);
+    t0 = t1 - 600;
+  }
   $("chartZoom").hidden = !zoom;
   $("chartZoomText").textContent = zoom === "manual" ? "gezoomt" : zoom ? "gezoomt auf die Daten" : "";
   $("chartZoomReset").textContent = zoom === "manual" ? "zurücksetzen" : "ganzes Fenster";
