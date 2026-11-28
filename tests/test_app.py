@@ -397,3 +397,11 @@ def test_config_reports_last_forward(tmp_path):
         client.post("/ispindel", json=PAYLOAD)                                # skipped by the throttle
         last = client.get("/api/config").json()["last_forward"]
     assert last["id"] == first and last["fwd_status"] == "ok" and last["fwd_http"] == 200
+
+
+def test_delete_selection_checks_expected_count(client):
+    a, b = post_at(client, 1000), post_at(client, 2000)
+    resp = client.post("/api/selection/delete", json={"until": 2500, "expected_count": 1})
+    assert resp.status_code == 409 and "2" in resp.json()["detail"]
+    assert ids(client) == [a, b]                                              # nothing deleted
+    assert client.post("/api/selection/delete", json={"until": 2500, "expected_count": 2}).json()["deleted"] == 2

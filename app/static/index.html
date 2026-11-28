@@ -1118,12 +1118,17 @@ function selectionScope(sel = selection()) {
   return { text: `${view} · ${device} · ${time}`, broad: !sel.device || (sel.since == null && sel.until == null) };
 }
 
-let selSeq = 0, selCount = 0, selLast = null;
+// selCount/selLast belong to the scope shown in selInfo; null while (re)counting or after an error, so
+// nothing can be confirmed against a stale count.
+let selSeq = 0, selCount = null, selLast = null;
 async function updateSelection() {
   $("selDeviceName").textContent = state.device ? deviceName(state.device) : "Gerät";
   hideDeleteConfirm();
   const scope = selectionScope();
   const seq = ++selSeq;
+  selCount = selLast = null;
+  $("assignBtn").disabled = $("deleteSel").disabled = true;
+  $("selInfo").innerHTML = `${esc(scope.text)}: <span class="muted">zähle…</span>`;
   try {
     const c = await postJSON("/api/selection/count", selection());
     if (seq !== selSeq) return;
@@ -1133,7 +1138,7 @@ async function updateSelection() {
       : `${esc(scope.text)}: keine Datensätze`;
     $("assignBtn").disabled = $("deleteSel").disabled = !c.count;
   } catch (err) {
-    $("selInfo").innerHTML = statusBadge("bad", "var(--critical)", err.message);
+    if (seq === selSeq) $("selInfo").innerHTML = statusBadge("bad", "var(--critical)", `Auswahl konnte nicht gezählt werden: ${err.message}`);
   }
 }
 
@@ -1298,12 +1303,14 @@ $("delType").addEventListener("input", (ev) => {
 });
 $("delType").addEventListener("keydown", (ev) => { if (ev.key === "Enter" && !$("delGo").disabled) $("delGo").click(); });
 $("delGo").addEventListener("click", () => {
-  // Readings arriving after the count was shown are not part of what was confirmed.
-  const sel = selection();
+  if (selCount == null) return;
+  // Readings arriving after the count was shown are not part of what was confirmed; the server
+  // additionally rejects the request if the selection no longer has the confirmed count.
+  const sel = { ...selection(), expected_count: selCount };
   if (sel.until == null && selLast != null) sel.until = selLast;
   hideDeleteConfirm();
-  batchAction(() => postJSON("/api/selection/delete", sel), "assignMsg").then((d) => d && showMsg("assignMsg",
-    statusBadge("good", "var(--good)", `${d.deleted.toLocaleString("de-DE")} Datensätze gelöscht`)));
+  batchAction(() => postJSON("/api/selection/delete", sel), "assignMsg").then((d) => d ? showMsg("assignMsg",
+    statusBadge("good", "var(--good)", `${d.deleted.toLocaleString("de-DE")} Datensätze gelöscht`)) : updateSelection());
 });
 $("batchRows").addEventListener("click", (ev) => {
   const btn = ev.target.closest("button"); if (!btn) return;

@@ -148,6 +148,10 @@ class Selection(BaseModel):
     view: str = VIEW_ACTIVE
 
 
+class DeleteRequest(Selection):
+    expected_count: int | None = None    # count the user confirmed; a different count is rejected (409)
+
+
 class AssignRequest(Selection):
     batch_id: int | None = None          # None + no new_batch_name = remove the assignment
     new_batch_name: str | None = Field(default=None, max_length=100)
@@ -386,8 +390,14 @@ def create_app(settings: Settings | None = None,
         return {"moved": moved, "batch_id": batch_id, **data_changed()}
 
     @app.post("/api/selection/delete")
-    async def delete_selection(sel: Selection) -> dict:
-        deleted = db.delete_readings(**selection_args(sel))
+    async def delete_selection(sel: DeleteRequest) -> dict:
+        args = selection_args(sel)
+        if sel.expected_count is not None:
+            count = db.count_readings(**args)["count"]
+            if count != sel.expected_count:
+                raise HTTPException(409, f"Die Auswahl umfasst inzwischen {count} statt {sel.expected_count} "
+                                         "Datensätze – bitte erneut prüfen und bestätigen")
+        deleted = db.delete_readings(**args)
         log.info("Deleted %d readings (%s)", deleted, sel.model_dump())
         return {"deleted": deleted, **data_changed()}
 
