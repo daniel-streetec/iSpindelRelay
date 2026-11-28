@@ -1845,6 +1845,10 @@ document.addEventListener("keydown", (ev) => {
   const m = ev.key === "Escape" && document.activeElement?.closest("details.menu[open]");
   if (m) { m.open = false; m.querySelector("summary").focus(); }
 });
+// An opened menu must be fully visible, also at the bottom of the scrolling side column (toggle doesn't bubble).
+document.addEventListener("toggle", (ev) => {
+  if (ev.target.matches?.("details.menu") && ev.target.open) ev.target.querySelector(".actions").scrollIntoView({ block: "nearest" });
+}, true);
 $("newBatchForm").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const name = $("newBatchName").value.trim();
