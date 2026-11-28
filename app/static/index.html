@@ -1062,7 +1062,13 @@ function fmtTick(t, step) {
 }
 function niceStep(range, maxTicks) {
   const raw = range / maxTicks, mag = 10 ** Math.floor(Math.log10(raw));
-  return [1, 2, 2.5, 5, 10].map((m) => m * mag).find((s) => s >= raw);
+  return [1, 2, 5, 10].map((m) => m * mag).find((s) => s >= raw);   // no 2.5: it costs an extra decimal
+}
+// Decimals an axis step needs so that neighbouring labels differ: 0.0005 -> 4, 0.002 -> 3, 0.25 -> 2, 5 -> 0.
+function stepDigits(step) {
+  const d = Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
+  const scaled = step * 10 ** d;
+  return Math.abs(scaled - Math.round(scaled)) > 1e-6 ? d + 1 : d;
 }
 
 let chartGeom = null;
@@ -1148,9 +1154,10 @@ function renderChart() {
   }
 
   // Grid + y axis labels
-  for (let v = lo; v <= hi + ystep / 2; v += ystep) {
+  const ydigits = stepDigits(ystep);
+  for (let i = 0, v = lo; v <= hi + ystep / 2; v = lo + ++i * ystep) {   // by index: no accumulated float error
     svg("line", { x1: m.l, x2: m.l + iw, y1: y(v), y2: y(v), stroke: "var(--grid)" }, el);
-    svg("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end" }, el).textContent = fmtNum(v, ystep < 0.01 ? 3 : ystep < 0.1 ? 2 : ystep < 1 ? 1 : 0);
+    svg("text", { x: m.l - 8, y: y(v) + 4, "text-anchor": "end" }, el).textContent = fmtNum(v, ydigits);
   }
   const { ticks, step } = timeTicks(t0, t1, Math.max(2, Math.floor(iw / 90)));
   for (const t of ticks) {
