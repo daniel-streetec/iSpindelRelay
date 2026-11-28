@@ -29,6 +29,11 @@ class Settings:
     # Forward at most once per this many seconds; readings in between are only logged.
     forward_min_interval: int = 900
     forward_timeout: float = 10.0
+    # Initial values, changeable in the dashboard like the two above. Own tilt -> SG formula
+    # (iSpindel syntax, variables tilt and temp); empty forwards the iSpindel's gravity.
+    gravity_formula: str = ""
+    # Unit sent to Grainfather: SG (name gets the ",SG" suffix) or P (converted to Plato).
+    grainfather_unit: str = "SG"
     # Delete readings older than this many days; 0 keeps everything.
     retention_days: int = 0
 
@@ -40,5 +45,7 @@ class Settings:
             forward_enabled=_env_bool("FORWARD_ENABLED", cls.forward_enabled),
             forward_min_interval=_env_int("FORWARD_MIN_INTERVAL", cls.forward_min_interval),
             forward_timeout=_env_float("FORWARD_TIMEOUT", cls.forward_timeout),
+            gravity_formula=os.environ.get("GRAVITY_FORMULA", cls.gravity_formula).strip(),
+            grainfather_unit=os.environ.get("GRAINFATHER_UNIT", "").strip().upper() or cls.grainfather_unit,
             retention_days=_env_int("RETENTION_DAYS", cls.retention_days),
         )

@@ -14,6 +14,9 @@ services:
       FORWARD_ENABLED: ${FORWARD_ENABLED:-true}
       FORWARD_MIN_INTERVAL: ${FORWARD_MIN_INTERVAL:-900}
       RETENTION_DAYS: ${RETENTION_DAYS:-0}
+      # Eigene Formel Winkel -> SG (leer = Wert der iSpindel) und Einheit an Grainfather (SG | P)
+      GRAVITY_FORMULA: ${GRAVITY_FORMULA:-}
+      GRAINFATHER_UNIT: ${GRAINFATHER_UNIT:-SG}
     volumes:
       - ispindel-data:/data
 

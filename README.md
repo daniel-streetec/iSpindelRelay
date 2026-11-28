@@ -4,7 +4,10 @@ Kleiner Relay-Dienst für die iSpindel:
 
 - **empfängt** die HTTP-Posts der iSpindel und **loggt** jeden Datensatz (SQLite),
 - zeigt **RSSI live und über die Zeit** im Browser, inkl. Erkennung ausgebliebener Sendungen (Lücken),
-- **leitet** den Datensatz unverändert an **Grainfather** weiter und protokolliert deren Antwort,
+- **leitet** den Datensatz an **Grainfather** weiter und protokolliert deren Antwort,
+- reicht die Gravity der iSpindel durch **oder** rechnet sie mit einer **eigenen Formel** aus dem Winkel (im Dashboard
+  umschaltbar, ohne die iSpindel neu zu konfigurieren), optional mit **Kalibrierhilfe**,
+- ordnet Messwerte **Suden** zu, **archiviert** und **löscht** historische Daten,
 - mit **Master-Switch** und **Drosselung** („max. alle X Sekunden“), damit Grainfather beim Testen mit kurzem Intervall nicht zugespammt wird.
 
 ```
@@ -18,10 +21,16 @@ iSpindel ──HTTP POST──▶ iSpindel Relay ──(gedrosselt)──▶ Gra
 - **RSSI aktuell** mit Einstufung (gut ≥ −67, ok ≥ −75, schwach ≥ −85, darunter kritisch)
 - **Letzter Empfang** und wann der nächste fällig ist bzw. wie lange er überfällig ist
 - **Empfangsquote**: empfangene vs. laut Intervall erwartete Sendungen
-- **Grainfather**: letzter Sende-Status, Countdown bis zur nächsten erlaubten Sendung, Schalter + Intervall
+- **Grainfather**: letzter Sende-Status, Countdown bis zur nächsten erlaubten Sendung, Schalter + Intervall und **Jetzt senden**
+  (letzter Datensatz des gewählten Geräts, sofort und mit aktueller Formel/Einheit, unabhängig von Schalter und
+  Drosselung; zählt als Sendung für die Drosselung. Liegt die letzte Sendung unter 15 min zurück, wird nachgefragt,
+  da Grainfather häufigere Daten verwerfen kann)
 - **Diagramm** für RSSI, Gravity, Temperatur, Winkel und Batterie mit markierten Lücken
 - **Tabelle** aller Datensätze. Ein Klick zeigt den Roh-JSON und die Antwort von Grainfather (bzw. warum nicht gesendet wurde)
-- CSV-Export
+- **Gravity an Grainfather**: Wert der iSpindel oder eigene Formel, Einheit SG/°Plato, Live-Vorschau am letzten Winkel,
+  optional Kalibrieren aus Referenzmessungen
+- **Sude & Archiv**: laufenden Sud festlegen, Zeiträume einem Sud zuordnen, archivieren, wiederherstellen, löschen
+- CSV-Export (der aktuellen Ansicht)
 
 Live-Updates laufen per Server-Sent Events, ein Reload ist nicht nötig.
 
@@ -34,10 +43,12 @@ Live-Updates laufen per Server-Sent Events, ein Reload ist nicht nötig.
 | `FORWARD_MIN_INTERVAL` | `900` | Startwert: höchstens alle X Sekunden an Grainfather senden (`0` = jede Sendung) |
 | `RETENTION_DAYS` | `0` | Daten älter als X Tage löschen (`0` = alles behalten) |
 | `FORWARD_TIMEOUT` | `10` | Timeout der Weiterleitung in Sekunden |
+| `GRAVITY_FORMULA` | *(leer)* | Startwert: eigene Formel Winkel → SG, z. B. `0.959105+0.00160272*tilt+0.0000017256799*tilt^2`. Gesetzt = Modus „eigene Formel“, leer = Gravity der iSpindel |
+| `GRAINFATHER_UNIT` | `SG` | Startwert: `SG` oder `P` (°Plato), siehe unten |
 | `DB_PATH` | `data/ispindel.db` (Container: `/data/ispindel.db`) | Pfad zur SQLite-Datei |
 | `HOST_PORT` | `8080` | nur docker compose: Port auf dem Host |
 
-Master-Switch und Intervall lassen sich **im Dashboard live ändern**. Der geänderte Wert wird in der DB gespeichert
+Master-Switch, Intervall, Formel und Einheit lassen sich **im Dashboard live ändern**. Der geänderte Wert wird in der DB gespeichert
 und gilt dann auch nach einem Neustart, die Env-Variablen sind nur die Startwerte für eine frische Datenbank.
 
 Übersprungene Datensätze werden trotzdem geloggt (Status „übersprungen“ mit Grund). Die Drosselung zählt ab dem
@@ -45,6 +56,45 @@ letzten *Sendeversuch*, auch fehlgeschlagene Versuche zählen also mit.
 
 Die Grainfather-URL findest du im Grainfather-Account unter den Fermentation Devices beim iSpindel-Gerät
 (Server `community.grainfather.com`, Port 80, Pfad `/iot/<id>/ispindel`).
+
+## Gravity und Einheit an Grainfather
+
+Grainfather interpretiert das Feld `gravity` als **°Plato**, außer der Gerätename endet auf **`,SG`**. Dann wird der
+Wert als spezifisches Gewicht übernommen. Der Relay erledigt das automatisch:
+
+- **SG** (Standard): `gravity` wird als SG (4 Nachkommastellen) gesendet und an den Namen `,SG` angehängt
+  (`iSpindel000` → `iSpindel000,SG`). In der iSpindel selbst muss dafür nichts umbenannt werden.
+- **°Plato**: der SG-Wert wird nach Plato umgerechnet und der Name ohne `,SG` gesendet.
+
+Woher die Gravity kommt, ist ein Schalter im Dashboard:
+
+- **Wert der iSpindel**: der Wert wird durchgereicht (nur die Einheit bzw. `,SG` wird angepasst).
+- **Eigene Formel**: der Relay rechnet die Gravity aus dem Winkel (`tilt`) selbst, die Formel in der iSpindel spielt
+  dann keine Rolle mehr. Freie Eingabe, Syntax wie in der iSpindel: Zahlen, `tilt`, `temp`, `+ - * / ^` und Klammern.
+  Die Formel muss SG liefern. Ohne Winkel im Datensatz oder bei einem Rechenfehler wird der Wert der iSpindel verwendet.
+
+Die Formel bleibt gespeichert, auch wenn auf „Wert der iSpindel“ zurückgeschaltet wird. Änderungen gelten ab dem
+nächsten Empfang, bereits geloggte Werte bleiben unverändert.
+
+**Kalibrieren (optional):** Im aufklappbaren Bereich Referenzmessungen eintragen (Winkel + Hydrometer-/Refraktometer-Wert
+in SG oder °P, z. B. Wasser = 1,000; den Winkel gibt es per Klick auf eine Tabellenzeile). Der Relay berechnet daraus ein
+Polynom 1. bis 3. Grades (kleinste Quadrate) und zeigt die Abweichung je Punkt. *In Formel übernehmen* setzt es nur in
+das Formelfeld; gespeichert wird erst mit *Speichern*, die Formel lässt sich vorher frei anpassen. Die Punkte bleiben
+in der Datenbank gespeichert.
+
+Geloggt werden beide Werte (`gravity` = iSpindel, `gravity_corr` = korrigiert) sowie der tatsächlich an Grainfather
+gesendete JSON-Body (in der Tabelle per Klick sichtbar).
+
+## Sude & Archiv
+
+- **Laufender Sud**: neue Messwerte werden automatisch diesem Sud zugeordnet.
+- **Auswahl** (Zeitraum, optional nur das gewählte Gerät, innerhalb der aktuellen Ansicht) lässt sich einem neuen oder
+  bestehenden Sud **zuordnen** (optional gleich **archivieren**) oder **löschen**. Löschen braucht einen zweiten Klick.
+- **Archivierte** Sude sind in der Ansicht „Aktuell“ ausgeblendet und über das Ansicht-Menü weiterhin einzeln abrufbar.
+  *Wiederherstellen* holt sie zurück in die normale Ansicht.
+- Einen Sud **auflösen** löscht nur den Sud, die Messwerte bleiben ohne Zuordnung erhalten. *Mit Daten löschen*
+  entfernt auch die Messwerte endgültig.
+- `RETENTION_DAYS` löscht nur Messwerte, die **keinem Sud** zugeordnet sind.
 
 ## iSpindel einrichten
 

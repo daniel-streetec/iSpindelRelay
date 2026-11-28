@@ -95,6 +95,28 @@ select, button, .btn {
 .switch input:checked::after { left: 14px; }
 
 .card { padding: 14px; margin-bottom: 16px; }
+.formula { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.formula input[type=text] { flex: 1 1 360px; min-width: 0; font: 13px var(--mono); color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; }
+.formula input[aria-invalid="true"] { border-color: var(--critical); }
+.formula-info { margin-top: 8px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.formula-info b { color: var(--text); }
+.formula input.inactive { opacity: .6; }
+.calib { margin-top: 12px; border-top: 1px solid var(--grid); padding-top: 10px; }
+.calib summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
+.calib p { font-size: 13px; margin: 8px 0; }
+.calib code { font: 12px var(--mono); overflow-wrap: anywhere; }
+button:disabled { opacity: .5; cursor: default; }
+.seg button:disabled { opacity: .45; }
+.batch-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; }
+.batch-row > b { min-width: 120px; }
+.batch-row input[type=text], .batch-row input[type=datetime-local] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; min-width: 0; }
+.batch-row input[type=text] { width: 180px; }
+.batch-row label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
+.batch-info { color: var(--text-2); font-size: 13px; margin: -4px 0 12px; font-variant-numeric: tabular-nums; }
+button.danger { color: var(--critical); }
+button.danger[data-armed] { background: var(--critical); color: var(--surface); border-color: var(--critical); }
+.actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.actions button { padding: 2px 8px; font-size: 12px; }
 .card-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 8px; }
 .card-head .hint { color: var(--text-3); font-size: 12px; }
 .chart-wrap { position: relative; }
@@ -134,6 +156,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
     <span class="live" id="live"><span class="dot"></span><span id="liveText">verbinde…</span></span>
     <span class="spacer"></span>
     <div class="controls">
+      <select id="view" aria-label="Ansicht"></select>
       <select id="device" aria-label="Gerät"></select>
       <div class="seg" id="range" role="group" aria-label="Zeitraum">
         <button data-h="6">6 h</button>
@@ -174,8 +197,60 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       <div class="gf-ctl" id="gfCtl" hidden>
         <label class="switch"><input type="checkbox" id="gfOn"> Senden</label>
         <label>max. alle <input type="number" id="gfInt" min="0" max="86400" step="1"> s</label>
+        <button type="button" id="gfNow" title="letzten Datensatz des gewählten Geräts sofort senden, mit aktueller Formel und Einheit">Jetzt senden</button>
       </div>
     </div>
+  </section>
+
+  <section class="card" id="gravCard">
+    <div class="card-head">
+      <h2>Gravity an Grainfather</h2>
+      <span class="hint">Formel-Syntax wie in der iSpindel: Zahlen, <code>tilt</code> (Winkel), <code>temp</code>, + − * / ^ · eine gespeicherte Formel bleibt erhalten, auch wenn der Wert der iSpindel durchgereicht wird</span>
+    </div>
+    <form id="gravForm">
+      <div class="formula">
+        <div class="seg" id="gravMode" role="radiogroup" aria-label="Quelle der Gravity">
+          <button type="button" data-mode="device">Wert der iSpindel</button>
+          <button type="button" data-mode="formula">eigene Formel</button>
+        </div>
+        <select id="gravUnit" aria-label="Einheit an Grainfather">
+          <option value="SG">als SG</option>
+          <option value="P">als °Plato</option>
+        </select>
+        <button type="submit" id="gravSave">Speichern</button>
+      </div>
+      <div class="formula" style="margin-top:8px">
+        <input type="text" id="gravFormula" spellcheck="false" autocomplete="off" aria-label="Formel"
+               placeholder="z. B. 0.959105+0.00160272*tilt+0.0000017256799*tilt^2">
+      </div>
+    </form>
+    <div class="formula-info" id="gravInfo">&nbsp;</div>
+
+    <details class="calib" id="calib">
+      <summary>Kalibrieren (optional) – Formel aus Referenzmessungen berechnen</summary>
+      <p class="muted">Winkel der Spindel und den Wert eines Hydrometers oder Refraktometers als Punkte eintragen (z. B. Wasser = 1,000).
+        Beim Refraktometer während der Gärung die Alkoholkorrektur beachten. Das Ergebnis lässt sich in die Formel übernehmen und dort frei anpassen.
+        Den Winkel gibt es auch per Klick auf eine Zeile der Datentabelle.</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th class="num">Winkel</th><th class="num">Referenz</th><th>Notiz</th><th class="num">Formel ergibt</th><th class="num">Abweichung</th><th></th></tr></thead>
+          <tbody id="calRows"></tbody>
+        </table>
+      </div>
+      <form class="batch-row" id="calAdd" style="margin-top:10px">
+        <input type="number" id="calTilt" step="0.01" min="0" max="90" placeholder="Winkel °" aria-label="Winkel" style="width:100px">
+        <button type="button" id="calLast" title="Winkel des letzten Empfangs">letzter Winkel</button>
+        <input type="number" id="calValue" step="0.0001" min="0" placeholder="Referenz" aria-label="Referenzwert" style="width:100px">
+        <select id="calUnit" aria-label="Einheit Referenz"><option value="SG">SG</option><option value="P">°P / Brix</option></select>
+        <input type="text" id="calNote" maxlength="100" placeholder="Notiz (optional)" aria-label="Notiz">
+        <button type="submit">Punkt hinzufügen</button>
+      </form>
+      <div class="batch-row">
+        <label>Polynom <select id="calDegree" aria-label="Grad"><option value="1">1. Grades</option><option value="2" selected>2. Grades</option><option value="3">3. Grades</option></select></label>
+        <code id="calFormula" class="muted">mindestens 3 Punkte für ein Polynom 2. Grades</code>
+        <button type="button" id="calApply" disabled>in Formel übernehmen</button>
+      </div>
+    </details>
   </section>
 
   <section class="card">
@@ -183,7 +258,8 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       <h2 id="chartTitle">RSSI (dBm)</h2>
       <div class="seg" id="metric" role="group" aria-label="Messgröße">
         <button data-m="rssi">RSSI</button>
-        <button data-m="gravity">Gravity</button>
+        <button data-m="gravity_corr">Gravity korr.</button>
+        <button data-m="gravity">Gravity iSpindel</button>
         <button data-m="temperature">Temperatur</button>
         <button data-m="angle">Winkel</button>
         <button data-m="battery">Batterie</button>
@@ -206,13 +282,55 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       <table>
         <thead><tr>
           <th>Zeit</th><th>Gerät</th><th class="num">RSSI</th><th class="num">Winkel</th>
-          <th class="num">Gravity</th><th class="num">Temp.</th><th class="num">Batterie</th>
+          <th class="num">Gravity</th><th class="num">korr.</th><th class="num">Temp.</th><th class="num">Batterie</th>
           <th class="num">Intervall</th><th>Grainfather</th>
         </tr></thead>
         <tbody id="rows"></tbody>
       </table>
     </div>
     <div class="empty" id="noRows" hidden>Noch keine Daten im Zeitraum.</div>
+  </section>
+
+  <section class="card">
+    <div class="card-head">
+      <h2>Sude &amp; Archiv</h2>
+      <span class="hint">archivierte Sude sind in der Ansicht „Aktuell“ ausgeblendet und lassen sich jederzeit wiederherstellen oder einzeln ansehen</span>
+    </div>
+
+    <div class="batch-row">
+      <b>Laufender Sud</b>
+      <select id="curBatch" aria-label="Laufender Sud"></select>
+      <input type="text" id="newBatchName" placeholder="Name, z. B. IPA #3" maxlength="100" aria-label="Name neuer Sud">
+      <button id="newBatch">Neuen Sud starten</button>
+      <span class="muted">neue Messwerte werden dem laufenden Sud zugeordnet</span>
+    </div>
+
+    <div class="batch-row">
+      <b>Auswahl</b>
+      <label>von <input type="datetime-local" id="selFrom" step="1"></label>
+      <label>bis <input type="datetime-local" id="selTo" step="1"></label>
+      <button id="selChart" title="Zeitraum des Diagramms übernehmen">= Diagramm</button>
+      <button id="selClear" title="ohne Zeitgrenzen">alles</button>
+      <label><input type="checkbox" id="selDevice" checked> nur <span id="selDeviceName">Gerät</span></label>
+    </div>
+    <div class="batch-info" id="selInfo">&nbsp;</div>
+
+    <div class="batch-row">
+      <b>Auswahl …</b>
+      <select id="assignTarget" aria-label="Ziel-Sud"></select>
+      <input type="text" id="assignName" placeholder="Name neuer Sud" maxlength="100" aria-label="Name neuer Sud">
+      <label><input type="checkbox" id="assignArchive" checked> archivieren</label>
+      <button id="assignBtn">Zuordnen</button>
+      <button id="deleteSel" class="danger">Auswahl löschen</button>
+    </div>
+
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Sud</th><th>Zeitraum</th><th class="num">Datensätze</th><th>Status</th><th></th></tr></thead>
+        <tbody id="batchRows"></tbody>
+      </table>
+    </div>
+    <div class="empty" id="noBatches" hidden>Noch keine Sude angelegt.</div>
   </section>
 </main>
 
@@ -224,7 +342,8 @@ const TABLE_LIMIT = 300;
 
 const METRICS = {
   rssi:        { label: "RSSI (dBm)", unit: "dBm", digits: 0 },
-  gravity:     { label: "Gravity", unit: "", digits: 3 },
+  gravity_corr: { label: "Gravity korrigiert (SG)", unit: "", digits: 4 },
+  gravity:     { label: "Gravity laut iSpindel", unit: "", digits: 4 },
   temperature: { label: "Temperatur", unit: "°", digits: 1 },
   angle:       { label: "Winkel (°)", unit: "°", digits: 2 },
   battery:     { label: "Batterie (V)", unit: "V", digits: 2 },
@@ -240,9 +359,12 @@ const BANDS = [
 
 const state = {
   hours: loadPref("hours", 24),
-  metric: loadPref("metric", "rssi"),
+  metric: METRICS[loadPref("metric", "rssi")] ? loadPref("metric", "rssi") : "rssi",
   device: loadPref("device", ""),
+  view: loadPref("view", "active"),
   devices: [],
+  batches: [],
+  currentBatch: null,
   readings: [],
   config: {},
   open: new Set(),
@@ -317,12 +439,46 @@ async function loadDevices() {
   sel.value = state.device;
 }
 
+const batchView = () => typeof state.view === "number";
+const batchName = (id) => state.batches.find((b) => b.id === id)?.name ?? `Sud ${id}`;
+
+// Does a reading belong to the current view?
+function inView(r) {
+  if (state.view === "all") return true;
+  if (batchView()) return r.batch_id === state.view;
+  return r.batch_id == null || !state.batches.find((b) => b.id === r.batch_id)?.archived;
+}
+
+async function loadBatches() {
+  const data = await getJSON("/api/batches");
+  applyBatches(data);
+}
+function applyBatches(data) {
+  state.batches = data.batches;
+  state.currentBatch = data.current_batch_id;
+  if (batchView() && !state.batches.some((b) => b.id === state.view)) { state.view = "active"; savePref("view", state.view); }
+  renderViewSelect();
+  renderBatches();
+}
+
+function renderViewSelect() {
+  const opts = [`<option value="active">Aktuell (ohne Archiv)</option>`, `<option value="all">Alle Daten</option>`];
+  if (state.batches.length) {
+    opts.push(`<optgroup label="Sud">` + state.batches.map((b) =>
+      `<option value="${b.id}">${esc(b.name)} (${b.count})${b.archived ? " · archiviert" : ""}</option>`).join("") + `</optgroup>`);
+  }
+  $("view").innerHTML = opts.join("");
+  $("view").value = String(state.view);
+  for (const b of $("range").querySelectorAll("button")) b.disabled = batchView();
+}
+
 async function loadReadings() {
-  const params = new URLSearchParams({ hours: state.hours });
+  const params = new URLSearchParams({ hours: batchView() ? 0 : state.hours, view: state.view });
   if (state.device) params.set("device", state.device);
   state.readings = await getJSON("/api/readings?" + params);
   $("csv").href = "/api/readings.csv?" + params;
   renderAll();
+  updateSelection();
 }
 
 // Missed transmissions: a delta longer than 1.5 x the device's own interval.
@@ -411,6 +567,24 @@ function renderForward() {
   $("tFwdSub").textContent = parts.join(" · ");
 }
 
+// Grainfather may reject data that arrives more often than every 15 min, so ask once in that case.
+const GF_MIN_GAP = 900;
+async function sendNow(btn) {
+  const c = state.config, since = c.last_forward_at ? Date.now() / 1000 - c.last_forward_at : Infinity;
+  if (since < GF_MIN_GAP && !confirmed(btn, `letzte Sendung vor ${fmtDuration(since)} – trotzdem?`)) return;
+  btn.disabled = true;
+  try {
+    const row = await postJSON("/api/forward/now", { device: state.device || null });
+    const i = state.readings.findIndex((r) => r.id === row.id);
+    if (i >= 0) state.readings[i] = row;
+    renderTiles(); renderTable(row.id);
+  } catch (err) {
+    $("tFwdSub").innerHTML = statusBadge("bad", "var(--critical)", err.message);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 async function saveSettings(patch) {
   try {
     const res = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
@@ -487,8 +661,8 @@ function renderChart() {
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
 
   const now = Date.now() / 1000;
-  let t0 = state.hours ? now - state.hours * 3600 : points[0].received_at;
-  let t1 = now;
+  let t0 = state.hours && !batchView() ? now - state.hours * 3600 : points[0].received_at;
+  let t1 = batchView() ? points[points.length - 1].received_at : now;
   if (t1 - t0 < 600) t0 = t1 - 600;
 
   const vals = points.map((p) => p[state.metric]);
@@ -554,7 +728,7 @@ function renderChart() {
   const cross = svg("line", { y1: m.t, y2: m.t + ih, stroke: "var(--text-3)", "stroke-width": 1, visibility: "hidden" }, el);
   const focus = svg("circle", { r: 5, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" }, el);
   svg("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent", id: "hit" }, el);
-  chartGeom = { points, x, y, cross, focus, m, iw, gaps };
+  chartGeom = { points, x, y, cross, focus, m, iw, gaps, t0, t1 };
 
   const legend = [];
   if (state.metric === "rssi") legend.push(...BANDS.map((b, i) => `<span><i style="background:${b.color}"></i>${b.label} ${i === 0 ? `≥ ${b.min}` : i === BANDS.length - 1 ? `< ${BANDS[i - 1].min}` : `${b.min} … ${BANDS[i - 1].min}`}</span>`));
@@ -581,7 +755,7 @@ function onChartMove(ev) {
   tip.innerHTML =
     `<div class="t">${fmtTime(p.received_at)}</div>` +
     `RSSI <b>${p.rssi ?? "–"} dBm</b> ${p.rssi != null ? rssiBadge(p.rssi) : ""}<br>` +
-    `Gravity <b>${fmtNum(p.gravity, 3)}</b> · Temp <b>${fmtNum(p.temperature, 1)}°</b><br>` +
+    `Gravity <b>${fmtNum(p.gravity_corr, 4)}</b> <span class="muted">(iSpindel ${fmtNum(p.gravity, 4)})</span> · Temp <b>${fmtNum(p.temperature, 1)}°</b><br>` +
     `Winkel <b>${fmtNum(p.angle, 2)}°</b> · Batterie <b>${fmtNum(p.battery, 2)} V</b><br>` +
     `Grainfather ${fwdBadge(p)}` +
     (inGap ? `<div style="margin-top:4px">${statusBadge("warn", "var(--critical)", `Lücke ${fmtDuration(inGap.to - inGap.from)}, ~${inGap.missed} verpasst`)}</div>` : "");
@@ -598,9 +772,9 @@ function onChartLeave() {
 
 function rowHTML(r) {
   return `<tr class="row" data-id="${r.id}">` +
-    `<td>${fmtTime(r.received_at)}</td><td>${esc(r.device_name ?? "–")}</td>` +
+    `<td>${fmtTime(r.received_at)}</td><td>${esc(r.device_name ?? "–")}${r.batch_id != null && !batchView() ? ` <span class="muted">· ${esc(batchName(r.batch_id))}</span>` : ""}</td>` +
     `<td class="num">${r.rssi ?? "–"} ${r.rssi != null ? rssiBadge(r.rssi) : ""}</td>` +
-    `<td class="num">${fmtNum(r.angle, 2)}</td><td class="num">${fmtNum(r.gravity, 3)}</td>` +
+    `<td class="num">${fmtNum(r.angle, 2)}</td><td class="num">${fmtNum(r.gravity, 4)}</td><td class="num">${fmtNum(r.gravity_corr, 4)}</td>` +
     `<td class="num">${fmtNum(r.temperature, 1)}${r.temp_units ? " " + esc(r.temp_units) : ""}</td>` +
     `<td class="num">${fmtNum(r.battery, 2)} V</td><td class="num">${r.interval ? fmtDuration(r.interval) : "–"}</td>` +
     `<td>${fwdBadge(r)}</td></tr>`;
@@ -608,8 +782,12 @@ function rowHTML(r) {
 function detailHTML(r) {
   let raw = r.raw;
   try { raw = JSON.stringify(JSON.parse(r.raw), null, 2); } catch { /* keep as-is */ }
-  return `<tr class="detail" data-detail="${r.id}"><td colspan="9"><div class="detail-grid">` +
-    `<div><b>Empfangen</b> <span class="muted">von ${esc(r.remote_addr)} auf ${esc(r.path)}</span><pre>${esc(raw)}</pre></div>` +
+  let sent = r.fwd_payload ?? "";
+  try { sent = JSON.stringify(JSON.parse(sent), null, 2); } catch { /* keep as-is */ }
+  return `<tr class="detail" data-detail="${r.id}"><td colspan="10"><div class="detail-grid">` +
+    `<div><b>Empfangen</b> <span class="muted">von ${esc(r.remote_addr)} auf ${esc(r.path)}</span><pre>${esc(raw)}</pre>` +
+    (r.angle != null ? `<button data-calangle="${r.angle}">Winkel ${fmtNum(r.angle, 2)}° zum Kalibrieren verwenden</button>` : "") + `</div>` +
+    `<div><b>An Grainfather</b> <span class="muted">${["ok", "error", "pending"].includes(r.fwd_status) ? "gesendet" : "wäre gesendet worden"}</span><pre>${esc(sent || "–")}</pre></div>` +
     `<div><b>Grainfather-Antwort</b> <span class="muted">${r.fwd_at ? fmtTime(r.fwd_at) : ""}</span>` +
     `<pre>${r.fwd_status === "disabled" ? "Weiterleitung deaktiviert" : r.fwd_status === "skipped" ? "Nicht gesendet – " + esc(r.fwd_response) : esc(r.fwd_response ?? "(noch keine Antwort)")}</pre></div>` +
     `</div></td></tr>`;
@@ -620,6 +798,299 @@ function renderTable(flashId) {
   $("noRows").hidden = rows.length > 0;
   if (flashId) document.querySelector(`tr.row[data-id="${flashId}"]`)?.classList.add("flash");
 }
+
+// ---------- gravity correction ----------
+let previewTimer = null, previewSeq = 0, gravityDirty = false, gravMode = "device";
+
+function setGravMode(mode) {
+  gravMode = mode;
+  setPressed("gravMode", "mode", mode);
+  $("gravFormula").classList.toggle("inactive", mode !== "formula");
+}
+
+function renderGravity() {
+  const c = state.config;
+  if (!gravityDirty) {
+    $("gravFormula").value = c.gravity_formula ?? "";
+    $("gravUnit").value = c.grainfather_unit ?? "SG";
+    setGravMode(c.gravity_mode ?? "device");
+  }
+  updateGravityInfo();
+}
+
+// Preview the formula being edited against the newest reading.
+function updateGravityInfo(error, prefix = "") {
+  const info = $("gravInfo"), formula = $("gravFormula").value.trim(), c = state.config;
+  const last = state.readings[state.readings.length - 1];
+  $("gravSave").disabled = formula === (c.gravity_formula ?? "") && $("gravUnit").value === (c.grainfather_unit ?? "SG")
+    && gravMode === (c.gravity_mode ?? "device");
+  $("gravFormula").setAttribute("aria-invalid", String(Boolean(error)));
+  clearTimeout(previewTimer);
+  if (error) { info.innerHTML = statusBadge("bad", "var(--critical)", error); return; }
+  const unitText = $("gravUnit").value === "SG" ? "Grainfather bekommt SG (Name mit „,SG“)" : "Grainfather bekommt °Plato";
+  if (!last || last.angle == null) { info.innerHTML = prefix + esc(unitText); return; }
+  if (gravMode === "device" || !formula) {
+    info.innerHTML = `${prefix}${gravMode === "formula" ? statusBadge("warn", "var(--warning)", "keine Formel eingegeben") + " · " : ""}` +
+      `Wert der iSpindel wird durchgereicht: <b>${fmtNum(last.gravity, 4)}</b> · ${esc(unitText)}`;
+    return;
+  }
+  previewTimer = setTimeout(async () => {
+    const seq = ++previewSeq;
+    try {
+      const res = await fetch("/api/gravity/preview", { method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ formula, angle: last.angle, temperature: last.temperature }) });
+      const data = await res.json();
+      if (seq !== previewSeq) return;
+      if (!res.ok) return updateGravityInfo(typeof data.detail === "string" ? data.detail : "Formel ungültig");
+      info.innerHTML = `${prefix}Letzter Winkel <b>${fmtNum(last.angle, 2)}°</b> → <b>${fmtNum(data.sg, 4)} SG</b> ` +
+        `<span class="muted">(${fmtNum(data.plato, 2)} °P)</span> · iSpindel meldete ${fmtNum(last.gravity, 4)} · ${esc(unitText)}`;
+    } catch (err) {
+      console.error(err);
+    }
+  }, 250);
+}
+
+async function saveGravity() {
+  const res = await fetch("/api/settings", { method: "PUT", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ gravity_mode: gravMode, gravity_formula: $("gravFormula").value.trim(), grainfather_unit: $("gravUnit").value }) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) return updateGravityInfo(typeof data.detail === "string" ? data.detail : `Speichern fehlgeschlagen (HTTP ${res.status})`);
+  Object.assign(state.config, data);
+  gravityDirty = false;
+  renderGravity();
+  updateGravityInfo(null, statusBadge("good", "var(--good)", "gespeichert – gilt ab dem nächsten Empfang") + " · ");
+}
+
+// ---------- calibration (optional helper that only fills the formula field) ----------
+let calPoints = [], calFit = null, calSeq = 0;
+
+async function loadCalibration() {
+  calPoints = (await getJSON("/api/gravity/calibration")).points;
+  renderCalibration();
+  if (calPoints.length) $("calib").open = true;
+}
+
+async function saveCalibration() {
+  try {
+    calPoints = (await postJSON("/api/gravity/calibration", { points: calPoints }, "PUT")).points;
+  } catch (err) {
+    $("calFormula").textContent = err.message;
+  }
+  renderCalibration();
+}
+
+async function renderCalibration() {
+  const degree = Number($("calDegree").value), seq = ++calSeq;
+  calFit = null;
+  if (calPoints.length > degree) {
+    try {
+      calFit = await postJSON("/api/gravity/fit", { points: calPoints, degree });
+    } catch (err) {
+      if (seq === calSeq) $("calFormula").textContent = err.message;
+    }
+  }
+  if (seq !== calSeq) return;
+  $("calRows").innerHTML = calPoints.map((p, i) => {
+    const r = calFit?.residuals[i];
+    const ref = p.unit === "P" ? `${fmtNum(p.value, 2)} °P <span class="muted">(${fmtNum(r?.sg, 4)})</span>` : fmtNum(p.value, 4);
+    return `<tr><td class="num">${fmtNum(p.tilt, 2)}°</td><td class="num">${ref}</td><td>${esc(p.note)}</td>` +
+      `<td class="num">${r ? fmtNum(r.fit, 4) : "–"}</td>` +
+      `<td class="num">${r ? (r.delta >= 0 ? "+" : "") + fmtNum(r.delta * 1000, 1) + " Punkte" : "–"}</td>` +
+      `<td><div class="actions"><button data-cal="${i}" class="danger">entfernen</button></div></td></tr>`;
+  }).join("") || `<tr><td colspan="6" class="muted">noch keine Punkte</td></tr>`;
+  if (calFit) {
+    $("calFormula").innerHTML = `${esc(calFit.formula)} <span class="muted">· Ø Abweichung ${fmtNum(calFit.rmse * 1000, 1)} Punkte (0,001 SG)</span>`;
+  } else if (!$("calFormula").textContent || calPoints.length <= degree) {
+    $("calFormula").textContent = `mindestens ${degree + 1} Punkte mit verschiedenen Winkeln für ein Polynom ${degree}. Grades`;
+  }
+  $("calApply").disabled = !calFit;
+}
+
+function useAngleForCalibration(angle) {
+  $("calib").open = true;
+  $("calTilt").value = angle;
+  $("calValue").focus();
+  $("calib").scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+// ---------- brews (Sude) & archive ----------
+const toLocalInput = (ts) => {
+  if (ts == null) return "";
+  const d = new Date(ts * 1000);
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 19);
+};
+const fromLocalInput = (v) => v ? new Date(v).getTime() / 1000 : null;
+
+function selection() {
+  return {
+    since: fromLocalInput($("selFrom").value),
+    until: fromLocalInput($("selTo").value),
+    device: $("selDevice").checked ? state.device : null,
+    view: String(state.view),
+  };
+}
+
+async function postJSON(url, body, method = "POST") {
+  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body) });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : `HTTP ${res.status}`);
+  return data;
+}
+
+let selSeq = 0, selCount = 0;
+async function updateSelection() {
+  $("selDeviceName").textContent = state.device || "(ohne Namen)";
+  const viewText = state.view === "all" ? "in allen Daten" : batchView() ? `im Sud „${batchName(state.view)}“` : "in der Ansicht „Aktuell“";
+  const seq = ++selSeq;
+  try {
+    const c = await postJSON("/api/selection/count", selection());
+    if (seq !== selSeq) return;
+    selCount = c.count;
+    $("selInfo").innerHTML = c.count
+      ? `<b>${c.count.toLocaleString("de-DE")}</b> Datensätze ${viewText} · ${fmtTime(c.first)} – ${fmtTime(c.last)}`
+      : `keine Datensätze ${viewText} in der Auswahl`;
+    $("assignBtn").disabled = $("deleteSel").disabled = !c.count;
+  } catch (err) {
+    $("selInfo").innerHTML = statusBadge("bad", "var(--critical)", err.message);
+  }
+}
+
+function renderBatches() {
+  const cur = state.batches.filter((b) => !b.archived);
+  $("curBatch").innerHTML = `<option value="">– keiner –</option>` +
+    cur.map((b) => `<option value="${b.id}">${esc(b.name)}</option>`).join("");
+  $("curBatch").value = state.currentBatch == null ? "" : String(state.currentBatch);
+
+  const target = $("assignTarget").value;
+  $("assignTarget").innerHTML = `<option value="new">einem neuen Sud zuordnen</option>` +
+    state.batches.map((b) => `<option value="${b.id}">„${esc(b.name)}“ zuordnen${b.archived ? " (archiviert)" : ""}</option>`).join("") +
+    `<option value="none">Zuordnung entfernen</option>`;
+  if ([...$("assignTarget").options].some((o) => o.value === target)) $("assignTarget").value = target;
+  syncAssignForm();
+
+  $("batchRows").innerHTML = state.batches.map((b) => {
+    const status = b.id === state.currentBatch ? statusBadge("good", "var(--good)", "läuft")
+      : b.archived ? statusBadge("wait", "var(--text-3)", "archiviert") : '<span class="muted">aktiv</span>';
+    return `<tr data-batch="${b.id}"><td>${esc(b.name)}</td>` +
+      `<td>${b.first ? `${fmtTime(b.first)} – ${fmtTime(b.last)}` : '<span class="muted">noch keine Daten</span>'}</td>` +
+      `<td class="num">${b.count.toLocaleString("de-DE")}</td><td>${status}</td><td><div class="actions">` +
+      `<button data-act="show">anzeigen</button>` +
+      (b.archived ? `<button data-act="restore">wiederherstellen</button>` : `<button data-act="archive">archivieren</button>`) +
+      (b.id === state.currentBatch ? "" : `<button data-act="current">als laufend</button>`) +
+      `<button data-act="rename">umbenennen</button>` +
+      `<button data-act="dissolve" class="danger" title="Sud löschen, Datensätze bleiben ohne Zuordnung erhalten">auflösen</button>` +
+      `<button data-act="purge" class="danger" title="Sud und alle seine Datensätze endgültig löschen">mit Daten löschen</button>` +
+      `</div></td></tr>`;
+  }).join("");
+  $("noBatches").hidden = state.batches.length > 0;
+}
+
+function syncAssignForm() {
+  const t = $("assignTarget").value;
+  $("assignName").hidden = t !== "new";
+  $("assignArchive").parentElement.hidden = t === "none";
+}
+
+// Destructive buttons need a second click within 4 s.
+function confirmed(btn, question) {
+  if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.label; return true; }
+  btn.dataset.label = btn.textContent;
+  btn.dataset.armed = "1";
+  btn.textContent = question;
+  setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.label; } }, 4000);
+  return false;
+}
+
+async function batchAction(fn) {
+  try {
+    const data = await fn();
+    if (data?.batches) applyBatches(data);
+    await loadDevices();
+    await loadReadings();
+    return data;
+  } catch (err) {
+    $("selInfo").innerHTML = statusBadge("bad", "var(--critical)", err.message);
+  }
+}
+
+$("view").addEventListener("change", (ev) => {
+  const v = ev.target.value;
+  state.view = v === "active" || v === "all" ? v : Number(v);
+  savePref("view", state.view);
+  renderViewSelect();
+  loadReadings();
+});
+$("curBatch").addEventListener("change", (ev) => {
+  const id = ev.target.value;
+  batchAction(() => id ? postJSON(`/api/batches/${id}`, { current: true }, "PATCH")
+    : state.currentBatch != null ? postJSON(`/api/batches/${state.currentBatch}`, { current: false }, "PATCH") : null);
+});
+$("newBatch").addEventListener("click", () => {
+  const name = $("newBatchName").value.trim();
+  if (!name) return $("newBatchName").focus();
+  batchAction(async () => { const d = await postJSON("/api/batches", { name, current: true }); $("newBatchName").value = ""; return d; });
+});
+for (const id of ["selFrom", "selTo", "selDevice"]) $(id).addEventListener("change", updateSelection);
+$("selChart").addEventListener("click", () => {
+  if (!chartGeom) return;
+  $("selFrom").value = toLocalInput(chartGeom.t0);
+  $("selTo").value = toLocalInput(chartGeom.t1);
+  updateSelection();
+});
+$("selClear").addEventListener("click", () => { $("selFrom").value = $("selTo").value = ""; updateSelection(); });
+$("assignTarget").addEventListener("change", syncAssignForm);
+$("assignBtn").addEventListener("click", () => {
+  const t = $("assignTarget").value, body = { ...selection() };
+  if (t === "new") {
+    body.new_batch_name = $("assignName").value.trim();
+    if (!body.new_batch_name) return $("assignName").focus();
+  } else if (t !== "none") body.batch_id = Number(t);
+  body.archive = t !== "none" && $("assignArchive").checked;
+  batchAction(async () => {
+    const d = await postJSON("/api/selection/assign", body);
+    $("assignName").value = "";
+    return d;
+  }).then((d) => d && $("selInfo").insertAdjacentHTML("afterbegin",
+    statusBadge("good", "var(--good)", `${d.moved.toLocaleString("de-DE")} Datensätze ${d.batch_id == null ? "ohne Zuordnung" : `→ „${batchName(d.batch_id)}“`}`) + " · "));
+});
+$("deleteSel").addEventListener("click", (ev) => {
+  if (!confirmed(ev.currentTarget, `Wirklich ${selCount.toLocaleString("de-DE")} löschen?`)) return;
+  batchAction(() => postJSON("/api/selection/delete", selection()));
+});
+$("batchRows").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button"); if (!btn) return;
+  const id = Number(btn.closest("tr").dataset.batch), b = state.batches.find((x) => x.id === id);
+  switch (btn.dataset.act) {
+    case "show":
+      state.view = id; savePref("view", id); renderViewSelect(); loadReadings();
+      document.querySelector("header").scrollIntoView({ behavior: "smooth" });
+      return;
+    case "archive": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: true }, "PATCH"));
+    case "restore": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: false }, "PATCH"));
+    case "current": return batchAction(() => postJSON(`/api/batches/${id}`, { current: true }, "PATCH"));
+    case "rename": {
+      const td = btn.closest("tr").firstElementChild;
+      td.innerHTML = `<input type="text" maxlength="100" value="${esc(b.name)}" aria-label="Neuer Name" style="width:160px">`;
+      const input = td.firstElementChild;
+      input.focus(); input.select();
+      const done = (save) => {
+        const name = input.value.trim();
+        if (save && name && name !== b.name) batchAction(() => postJSON(`/api/batches/${id}`, { name }, "PATCH"));
+        else renderBatches();
+      };
+      input.addEventListener("keydown", (e) => { if (e.key === "Enter") done(true); if (e.key === "Escape") done(false); });
+      input.addEventListener("blur", () => done(true), { once: true });
+      return;
+    }
+    case "dissolve":
+      if (confirmed(btn, "Sicher? Daten bleiben")) batchAction(() => postJSON(`/api/batches/${id}`, undefined, "DELETE"));
+      return;
+    case "purge":
+      if (confirmed(btn, `${b.count.toLocaleString("de-DE")} Datensätze löschen?`))
+        batchAction(() => postJSON(`/api/batches/${id}?with_readings=true`, undefined, "DELETE"));
+      return;
+  }
+});
 
 // ---------- live updates ----------
 function connectEvents() {
@@ -634,9 +1105,16 @@ function connectEvents() {
     }
     const dev = state.devices.find((d) => (d.name ?? "") === (r.device_name ?? ""));
     if (dev) { dev.count++; dev.last_seen = r.received_at; }
-    if ((r.device_name ?? "") !== state.device) return;
+    const batch = state.batches.find((b) => b.id === r.batch_id);
+    if (batch) { batch.count++; batch.first ??= r.received_at; batch.last = r.received_at; renderBatches(); }
+    if ((r.device_name ?? "") !== state.device || !inView(r)) return;
     state.readings.push(r);
     renderTiles(); renderChart(); renderTable(r.id);
+  });
+  es.addEventListener("reload", async (ev) => {
+    applyBatches(JSON.parse(ev.data));
+    await loadDevices();
+    await loadReadings();
   });
   es.addEventListener("update", (ev) => {
     const r = JSON.parse(ev.data);
@@ -648,6 +1126,7 @@ function connectEvents() {
   es.addEventListener("settings", (ev) => {
     Object.assign(state.config, JSON.parse(ev.data));
     renderForward();
+    renderGravity();
   });
 }
 
@@ -670,6 +1149,8 @@ $("device").addEventListener("change", (ev) => {
   state.device = ev.target.value; savePref("device", state.device); loadReadings();
 });
 $("rows").addEventListener("click", (ev) => {
+  const cal = ev.target.closest("button[data-calangle]");
+  if (cal) return useAngleForCalibration(Number(cal.dataset.calangle));
   const tr = ev.target.closest("tr.row"); if (!tr) return;
   const id = Number(tr.dataset.id);
   state.open.has(id) ? state.open.delete(id) : state.open.add(id);
@@ -680,10 +1161,47 @@ chartEl.addEventListener("pointermove", onChartMove);
 chartEl.addEventListener("pointerleave", onChartLeave);
 new ResizeObserver(() => renderChart()).observe($("chartWrap"));
 $("gfOn").addEventListener("change", (ev) => saveSettings({ forward_enabled: ev.target.checked }));
+$("gfNow").addEventListener("click", (ev) => sendNow(ev.currentTarget));
 $("gfInt").addEventListener("change", (ev) => {
   const v = Math.round(Number(ev.target.value));
   if (Number.isFinite(v) && v >= 0 && v <= 86400) saveSettings({ forward_min_interval: v });
   else renderForward();
+});
+$("gravFormula").addEventListener("input", () => { gravityDirty = true; updateGravityInfo(); });
+$("gravUnit").addEventListener("change", () => { gravityDirty = true; updateGravityInfo(); });
+$("gravForm").addEventListener("submit", (ev) => { ev.preventDefault(); saveGravity(); });
+$("gravMode").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button"); if (!b) return;
+  gravityDirty = true; setGravMode(b.dataset.mode); updateGravityInfo();
+  if (b.dataset.mode === "formula" && !$("gravFormula").value.trim()) $("gravFormula").focus();
+});
+$("calAdd").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const tilt = Number($("calTilt").value), value = Number($("calValue").value);
+  if (!$("calTilt").value || !(tilt >= 0 && tilt <= 90)) return $("calTilt").focus();
+  if (!$("calValue").value || !(value > 0)) return $("calValue").focus();
+  calPoints.push({ tilt, value, unit: $("calUnit").value, note: $("calNote").value.trim() });
+  calPoints.sort((a, b) => a.tilt - b.tilt);
+  $("calTilt").value = $("calValue").value = $("calNote").value = "";
+  saveCalibration();
+});
+$("calLast").addEventListener("click", () => {
+  const last = state.readings[state.readings.length - 1];
+  if (last?.angle != null) useAngleForCalibration(last.angle);
+});
+$("calRows").addEventListener("click", (ev) => {
+  const b = ev.target.closest("button[data-cal]"); if (!b) return;
+  calPoints.splice(Number(b.dataset.cal), 1);
+  saveCalibration();
+});
+$("calDegree").addEventListener("change", renderCalibration);
+$("calApply").addEventListener("click", () => {
+  if (!calFit) return;
+  $("gravFormula").value = calFit.formula;
+  gravityDirty = true;
+  setGravMode("formula");
+  updateGravityInfo(null, statusBadge("warn", "var(--warning)", "übernommen – noch nicht gespeichert") + " · ");
+  $("gravCard").scrollIntoView({ behavior: "smooth", block: "start" });
 });
 setInterval(() => { renderLastSeen(); renderForward(); }, 5000);
 setInterval(() => { if (state.hours) renderChart(); }, 60000);   // keep the time window sliding
@@ -693,8 +1211,11 @@ setInterval(() => { if (state.hours) renderChart(); }, 60000);   // keep the tim
   setPressed("metric", "m", state.metric);
   try {
     state.config = await getJSON("/api/config");
+    await loadBatches();
     await loadDevices();
     await loadReadings();
+    renderGravity();
+    await loadCalibration();
   } catch (err) {
     console.error(err);
     $("liveText").textContent = "Fehler beim Laden";

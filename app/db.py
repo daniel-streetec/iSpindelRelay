@@ -17,17 +17,26 @@ CREATE TABLE IF NOT EXISTS readings (
     temperature   REAL,
     temp_units    TEXT,
     battery       REAL,
-    gravity       REAL,
+    gravity       REAL,               -- as sent by the iSpindel
+    gravity_corr  REAL,               -- SG from the relay's own formula (or the iSpindel value)
     interval      INTEGER,
     rssi          INTEGER,
     fwd_status    TEXT NOT NULL,      -- pending | ok | error | skipped | disabled
     fwd_http      INTEGER,
     fwd_ms        INTEGER,
     fwd_response  TEXT,
-    fwd_at        REAL
+    fwd_at        REAL,
+    fwd_payload   TEXT,               -- body sent (or to be sent) to Grainfather
+    batch_id      INTEGER             -- brew (Sud) this reading belongs to, NULL = none
 );
 CREATE INDEX IF NOT EXISTS idx_readings_received_at ON readings (received_at);
 CREATE INDEX IF NOT EXISTS idx_readings_device ON readings (device_name, received_at);
+CREATE TABLE IF NOT EXISTS batches (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    name        TEXT NOT NULL,
+    created_at  REAL NOT NULL,
+    archived    INTEGER NOT NULL DEFAULT 0   -- archived brews are hidden from the default view
+);
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
@@ -36,8 +45,16 @@ CREATE TABLE IF NOT EXISTS settings (
 
 READING_FIELDS = (
     "device_name", "device_id", "angle", "temperature", "temp_units",
-    "battery", "gravity", "interval", "rssi",
+    "battery", "gravity", "gravity_corr", "interval", "rssi",
 )
+
+# Columns added after the first release: name -> type, added to existing databases on start.
+MIGRATIONS = {"gravity_corr": "REAL", "fwd_payload": "TEXT", "batch_id": "INTEGER"}
+
+# Reading views: everything not archived, everything, or a single brew (batch id).
+VIEW_ACTIVE = "active"
+VIEW_ALL = "all"
+View = str | int
 
 
 class Database:
@@ -52,6 +69,11 @@ class Database:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(SCHEMA)
+            existing = {r["name"] for r in self._conn.execute("PRAGMA table_info(readings)")}
+            for column, kind in MIGRATIONS.items():
+                if column not in existing:
+                    self._conn.execute(f"ALTER TABLE readings ADD COLUMN {column} {kind}")
+            self._conn.execute("CREATE INDEX IF NOT EXISTS idx_readings_batch ON readings (batch_id, received_at)")
 
     def close(self) -> None:
         with self._lock:
@@ -59,9 +81,11 @@ class Database:
 
     def insert_reading(self, *, received_at: float, remote_addr: str | None, path: str,
                        raw: str, fields: dict[str, Any], fwd_status: str,
-                       fwd_response: str | None = None) -> dict:
-        columns = ["received_at", "remote_addr", "path", "raw", "fwd_status", "fwd_response", *READING_FIELDS]
-        values = [received_at, remote_addr, path, raw, fwd_status, fwd_response,
+                       fwd_response: str | None = None, fwd_payload: str | None = None,
+                       batch_id: int | None = None) -> dict:
+        columns = ["received_at", "remote_addr", "path", "raw", "fwd_status", "fwd_response", "fwd_payload",
+                   "batch_id", *READING_FIELDS]
+        values = [received_at, remote_addr, path, raw, fwd_status, fwd_response, fwd_payload, batch_id,
                   *(fields.get(f) for f in READING_FIELDS)]
         sql = f"INSERT INTO readings ({', '.join(columns)}) VALUES ({', '.join('?' * len(columns))})"
         with self._lock, self._conn:
@@ -101,22 +125,104 @@ class Database:
             row = self._conn.execute("SELECT * FROM readings WHERE id = ?", (reading_id,)).fetchone()
         return dict(row) if row else None
 
-    def readings(self, *, since: float | None = None, device: str | None = None,
-                 limit: int = 20000) -> list[dict]:
+    def latest_reading(self, device: str | None = None) -> dict | None:
+        sql, params = "SELECT * FROM readings", []
+        if device:
+            sql += " WHERE device_name = ?"
+            params.append(device)
+        with self._lock:
+            row = self._conn.execute(sql + " ORDER BY received_at DESC LIMIT 1", params).fetchone()
+        return dict(row) if row else None
+
+    def prepare_resend(self, reading_id: int, *, gravity_corr: float | None, fwd_payload: str) -> dict:
+        """Mark a reading as pending again with a freshly converted payload (manual "send now")."""
+        with self._lock, self._conn:
+            self._conn.execute(
+                "UPDATE readings SET fwd_status = 'pending', fwd_http = NULL, fwd_ms = NULL, fwd_response = NULL, "
+                "gravity_corr = ?, fwd_payload = ? WHERE id = ?", (gravity_corr, fwd_payload, reading_id))
+            return dict(self._conn.execute("SELECT * FROM readings WHERE id = ?", (reading_id,)).fetchone())
+
+    @staticmethod
+    def _where(since: float | None, until: float | None, device: str | None, view: View) -> tuple[str, list]:
         clauses, params = [], []
         if since is not None:
             clauses.append("received_at >= ?")
             params.append(since)
+        if until is not None:
+            clauses.append("received_at <= ?")
+            params.append(until)
         if device:
             clauses.append("device_name = ?")
             params.append(device)
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+        if view == VIEW_ACTIVE:
+            clauses.append("(batch_id IS NULL OR batch_id NOT IN (SELECT id FROM batches WHERE archived = 1))")
+        elif view != VIEW_ALL:
+            clauses.append("batch_id = ?")
+            params.append(int(view))
+        return (f"WHERE {' AND '.join(clauses)}" if clauses else ""), params
+
+    def readings(self, *, since: float | None = None, until: float | None = None, device: str | None = None,
+                 view: View = VIEW_ACTIVE, limit: int = 20000) -> list[dict]:
+        where, params = self._where(since, until, device, view)
         # Newest `limit` rows, returned oldest first.
         sql = (f"SELECT * FROM (SELECT * FROM readings {where} ORDER BY received_at DESC LIMIT ?) "
                "ORDER BY received_at ASC")
         with self._lock:
             rows = self._conn.execute(sql, (*params, limit)).fetchall()
         return [dict(r) for r in rows]
+
+    def count_readings(self, *, since: float | None = None, until: float | None = None,
+                       device: str | None = None, view: View = VIEW_ACTIVE) -> dict:
+        where, params = self._where(since, until, device, view)
+        sql = f"SELECT COUNT(*) AS count, MIN(received_at) AS first, MAX(received_at) AS last FROM readings {where}"
+        with self._lock:
+            return dict(self._conn.execute(sql, params).fetchone())
+
+    def assign_readings(self, batch_id: int | None, *, since: float | None = None, until: float | None = None,
+                        device: str | None = None, view: View = VIEW_ACTIVE) -> int:
+        where, params = self._where(since, until, device, view)
+        with self._lock, self._conn:
+            return self._conn.execute(f"UPDATE readings SET batch_id = ? {where}", (batch_id, *params)).rowcount
+
+    def delete_readings(self, *, since: float | None = None, until: float | None = None,
+                        device: str | None = None, view: View = VIEW_ACTIVE) -> int:
+        where, params = self._where(since, until, device, view)
+        with self._lock, self._conn:
+            return self._conn.execute(f"DELETE FROM readings {where}", params).rowcount
+
+    def batches(self) -> list[dict]:
+        sql = ("SELECT b.id, b.name, b.created_at, b.archived, COUNT(r.id) AS count, "
+               "MIN(r.received_at) AS first, MAX(r.received_at) AS last "
+               "FROM batches b LEFT JOIN readings r ON r.batch_id = b.id "
+               "GROUP BY b.id ORDER BY b.created_at DESC")
+        with self._lock:
+            return [{**dict(r), "archived": bool(r["archived"])} for r in self._conn.execute(sql).fetchall()]
+
+    def batch(self, batch_id: int) -> dict | None:
+        return next((b for b in self.batches() if b["id"] == batch_id), None)
+
+    def create_batch(self, name: str) -> int:
+        with self._lock, self._conn:
+            return self._conn.execute("INSERT INTO batches (name, created_at) VALUES (?, ?)",
+                                      (name, time.time())).lastrowid
+
+    def update_batch(self, batch_id: int, *, name: str | None = None, archived: bool | None = None) -> None:
+        with self._lock, self._conn:
+            if name is not None:
+                self._conn.execute("UPDATE batches SET name = ? WHERE id = ?", (name, batch_id))
+            if archived is not None:
+                self._conn.execute("UPDATE batches SET archived = ? WHERE id = ?", (int(archived), batch_id))
+
+    def delete_batch(self, batch_id: int, *, with_readings: bool) -> int:
+        """Delete a brew; its readings are deleted too or become unassigned. Returns affected readings."""
+        with self._lock, self._conn:
+            if with_readings:
+                affected = self._conn.execute("DELETE FROM readings WHERE batch_id = ?", (batch_id,)).rowcount
+            else:
+                affected = self._conn.execute("UPDATE readings SET batch_id = NULL WHERE batch_id = ?",
+                                              (batch_id,)).rowcount
+            self._conn.execute("DELETE FROM batches WHERE id = ?", (batch_id,))
+        return affected
 
     def devices(self) -> list[dict]:
         sql = ("SELECT device_name AS name, COUNT(*) AS count, MAX(received_at) AS last_seen "
@@ -125,5 +231,7 @@ class Database:
             return [dict(r) for r in self._conn.execute(sql).fetchall()]
 
     def purge_older_than(self, cutoff: float) -> int:
+        """Retention: delete old readings that are not assigned to a brew."""
         with self._lock, self._conn:
-            return self._conn.execute("DELETE FROM readings WHERE received_at < ?", (cutoff,)).rowcount
+            return self._conn.execute("DELETE FROM readings WHERE received_at < ? AND batch_id IS NULL",
+                                      (cutoff,)).rowcount

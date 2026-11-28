@@ -1,4 +1,5 @@
 import json
+import sqlite3
 
 import httpx
 import pytest
@@ -6,6 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.forwarder import mask_url
+from app.gravity import compile_formula, fit_polynomial, format_polynomial, plato_to_sg, sg_to_plato
 from app.main import create_app, extract_fields
 
 PAYLOAD = {
@@ -15,10 +17,11 @@ PAYLOAD = {
 GF_URL = "http://community.grainfather.com/iot/abcd-efgh-ijkl/ispindel"
 
 
-def make_client(tmp_path, url="", handler=None, min_interval=0, enabled=True):
+def make_client(tmp_path, url="", handler=None, min_interval=0, enabled=True, formula="", unit="SG"):
     transport = httpx.MockTransport(handler) if handler else None
     settings = Settings(db_path=str(tmp_path / "test.db"), grainfather_url=url,
-                        forward_enabled=enabled, forward_min_interval=min_interval)
+                        forward_enabled=enabled, forward_min_interval=min_interval,
+                        gravity_formula=formula, grainfather_unit=unit)
     return TestClient(create_app(settings, transport))
 
 
@@ -49,20 +52,24 @@ def test_ingest_without_forwarding(tmp_path):
         assert client.get("/api/config").json()["forwarding"] is False
 
 
-def test_forwards_raw_body(tmp_path):
-    seen = {}
-
+def capture_handler(seen):
     def handler(request: httpx.Request) -> httpx.Response:
         seen["url"] = str(request.url)
-        seen["body"] = request.content
+        seen["body"] = json.loads(request.content)
         return httpx.Response(200, text="OK")
+    return handler
 
-    body = json.dumps(PAYLOAD).encode()
-    with make_client(tmp_path, GF_URL, handler) as client:
-        client.post("/", content=body, headers={"Content-Type": "application/json"})
+
+def test_forwards_sg_with_name_suffix(tmp_path):
+    seen = {}
+    with make_client(tmp_path, GF_URL, capture_handler(seen)) as client:
+        client.post("/", content=json.dumps(PAYLOAD), headers={"Content-Type": "application/json"})
         row = client.get("/api/readings").json()[0]
 
-    assert seen == {"url": GF_URL, "body": body}
+    assert seen["url"] == GF_URL
+    assert seen["body"] == {**PAYLOAD, "name": "iSpindel000,SG"}
+    assert json.loads(row["fwd_payload"]) == seen["body"]
+    assert row["gravity"] == row["gravity_corr"] == 1.042
     assert row["fwd_status"] == "ok"
     assert row["fwd_http"] == 200
     assert row["fwd_response"] == "OK"
@@ -133,3 +140,218 @@ def test_master_switch_and_settings_persist(tmp_path):
 
 def test_mask_url():
     assert mask_url(GF_URL) == "http://community.grainfather.com/iot/abcd…ijkl/ispindel"
+
+
+FORMULA = "0.959105+0.00160272*tilt+0.0000017256799*tilt^2"
+
+
+def expected_sg(tilt):
+    return 0.959105 + 0.00160272 * tilt + 0.0000017256799 * tilt ** 2
+
+
+def test_compile_formula():
+    assert compile_formula(FORMULA)(45.1) == pytest.approx(expected_sg(45.1))
+    assert compile_formula("1 + 0.001*tilt - 0.0001*(temp-20)")(10, 30) == pytest.approx(1.009)
+    assert sg_to_plato(1.040) == pytest.approx(9.99, abs=0.02)
+    for bad in ["", "tilt +", "__import__('os')", "tilt.real", "x*2", "abs(tilt)", "1/(tilt-45)", "9**9**9"]:
+        with pytest.raises(ValueError):
+            compile_formula(bad)
+    with pytest.raises(ValueError):
+        compile_formula("tilt*temp")(10, None)
+
+
+def test_own_formula_and_plato(tmp_path):
+    seen = {}
+    with make_client(tmp_path, GF_URL, capture_handler(seen), formula=FORMULA, unit="P") as client:
+        client.post("/ispindel", json={**PAYLOAD, "name": "iSpindel000,SG"})
+        row = client.get("/api/readings").json()[0]
+    sg = expected_sg(PAYLOAD["angle"])
+    assert row["gravity"] == 1.042
+    assert row["gravity_corr"] == pytest.approx(sg)
+    assert seen["body"]["gravity"] == round(sg_to_plato(sg), 2)
+    assert seen["body"]["name"] == "iSpindel000"
+
+
+def test_gravity_settings_validate_and_persist(tmp_path):
+    seen = {}
+    with make_client(tmp_path, GF_URL, capture_handler(seen)) as client:
+        bad = client.put("/api/settings", json={"gravity_formula": "tilt*", "forward_min_interval": 5})
+        assert bad.status_code == 422 and "Formel" in bad.json()["detail"]
+        assert client.get("/api/config").json()["forward_min_interval"] == 0   # nothing applied
+        assert client.put("/api/settings", json={"grainfather_unit": "X"}).status_code == 422
+
+        # formula mode needs a formula
+        assert client.put("/api/settings", json={"gravity_mode": "formula"}).status_code == 422
+
+        # a stored formula alone does not change the source ...
+        resp = client.put("/api/settings", json={"gravity_formula": FORMULA})
+        assert resp.json()["gravity_formula"] == FORMULA and resp.json()["gravity_mode"] == "device"
+        client.post("/ispindel", json=PAYLOAD)
+        assert seen["body"]["gravity"] == PAYLOAD["gravity"]
+
+        # ... switching the mode does
+        client.put("/api/settings", json={"gravity_mode": "formula"})
+        client.post("/ispindel", json=PAYLOAD)
+        assert seen["body"]["gravity"] == round(expected_sg(PAYLOAD["angle"]), 4)
+
+        preview = client.post("/api/gravity/preview", json={"formula": FORMULA, "angle": 45.1}).json()
+        assert preview["sg"] == pytest.approx(expected_sg(45.1))
+        assert client.post("/api/gravity/preview", json={"formula": "foo", "angle": 1}).status_code == 422
+
+    with make_client(tmp_path, GF_URL, ok_handler) as client:
+        config = client.get("/api/config").json()
+    assert config["gravity_formula"] == FORMULA and config["gravity_mode"] == "formula"
+
+    # switching back to the iSpindel value keeps the formula
+    with make_client(tmp_path, GF_URL, capture_handler(seen)) as client:
+        assert client.put("/api/settings", json={"gravity_mode": "device"}).json()["gravity_formula"] == FORMULA
+        client.post("/ispindel", json=PAYLOAD)
+    assert seen["body"]["gravity"] == PAYLOAD["gravity"]
+
+
+def test_formula_without_angle_falls_back_to_device_gravity(tmp_path):
+    with make_client(tmp_path, formula=FORMULA) as client:
+        client.post("/ispindel", json={k: v for k, v in PAYLOAD.items() if k != "angle"})
+        row = client.get("/api/readings").json()[0]
+    assert row["gravity_corr"] == 1.042
+
+
+def test_migrates_old_database(tmp_path):
+    path = tmp_path / "test.db"
+    conn = sqlite3.connect(path)
+    conn.execute("CREATE TABLE readings (id INTEGER PRIMARY KEY AUTOINCREMENT, received_at REAL NOT NULL, "
+                 "remote_addr TEXT, path TEXT, raw TEXT NOT NULL, device_name TEXT, device_id TEXT, angle REAL, "
+                 "temperature REAL, temp_units TEXT, battery REAL, gravity REAL, interval INTEGER, rssi INTEGER, "
+                 "fwd_status TEXT NOT NULL, fwd_http INTEGER, fwd_ms INTEGER, fwd_response TEXT, fwd_at REAL)")
+    conn.commit()
+    conn.close()
+    with make_client(tmp_path) as client:
+        client.post("/ispindel", json=PAYLOAD)
+        assert client.get("/api/readings").json()[0]["gravity_corr"] == 1.042
+
+
+def post_at(client, ts, **extra):
+    """Post a reading and backdate it, so time-window selections can be tested."""
+    rid = client.post("/ispindel", json={**PAYLOAD, **extra}).json()["id"]
+    conn = sqlite3.connect(client.app_db_path)
+    conn.execute("UPDATE readings SET received_at = ? WHERE id = ?", (ts, rid))
+    conn.commit()
+    conn.close()
+    return rid
+
+
+@pytest.fixture
+def client(tmp_path):
+    with make_client(tmp_path) as c:
+        c.app_db_path = tmp_path / "test.db"
+        yield c
+
+
+def ids(client, **params):
+    return [r["id"] for r in client.get("/api/readings", params={"hours": 0, **params}).json()]
+
+
+def test_assign_archive_and_restore(client):
+    a, b, c = (post_at(client, ts) for ts in (1000, 2000, 3000))
+
+    assert client.post("/api/selection/count", json={"since": 1500}).json()["count"] == 2
+    resp = client.post("/api/selection/assign",
+                       json={"until": 2500, "new_batch_name": "IPA #1", "archive": True}).json()
+    batch = resp["batches"][0]
+    assert resp["moved"] == 2
+    assert batch["name"] == "IPA #1" and batch["archived"] and batch["count"] == 2
+    assert batch["first"] == 1000 and batch["last"] == 2000
+
+    assert ids(client) == [c]                       # archived brew is hidden by default
+    assert ids(client, view="all") == [a, b, c]
+    assert ids(client, view=batch["id"]) == [a, b]
+
+    client.patch(f"/api/batches/{batch['id']}", json={"archived": False})
+    assert ids(client) == [a, b, c]
+
+    # removing the brew keeps its readings, unassigned
+    assert client.delete(f"/api/batches/{batch['id']}").json()["affected"] == 2
+    assert ids(client) == [a, b, c]
+    assert client.get("/api/batches").json()["batches"] == []
+
+
+def test_current_batch_gets_new_readings(client):
+    batch_id = client.post("/api/batches", json={"name": "Weizen", "current": True}).json()["batch_id"]
+    rid = post_at(client, 5000)
+    assert ids(client, view=batch_id) == [rid]
+
+    # archiving the running brew stops the assignment
+    state = client.patch(f"/api/batches/{batch_id}", json={"archived": True}).json()
+    assert state["current_batch_id"] is None
+    other = post_at(client, 6000)
+    assert ids(client) == [other]
+
+
+def test_delete_selection_and_batch_with_readings(client):
+    a, b = post_at(client, 1000), post_at(client, 2000, name="other")
+    assert client.post("/api/selection/delete", json={"device": "other"}).json()["deleted"] == 1
+    assert ids(client) == [a]
+
+    batch_id = client.post("/api/selection/assign", json={"new_batch_name": "x"}).json()["batch_id"]
+    assert client.delete(f"/api/batches/{batch_id}", params={"with_readings": True}).json()["affected"] == 1
+    assert ids(client, view="all") == []
+
+
+def test_selection_errors(client):
+    assert client.post("/api/selection/assign", json={"archive": True}).status_code == 422
+    assert client.post("/api/selection/assign", json={"batch_id": 99}).status_code == 404
+    assert client.get("/api/readings", params={"view": "nope"}).status_code == 422
+    assert client.patch("/api/batches/99", json={"archived": True}).status_code == 404
+
+
+def test_fit_polynomial_recovers_known_curve():
+    coefficients = [0.959105, 0.00160272, 0.0000017256799]
+    points = [(t, sum(c * t ** i for i, c in enumerate(coefficients))) for t in (25, 35, 45, 55, 65)]
+    assert fit_polynomial(points, 2) == pytest.approx(coefficients, rel=1e-6)
+    formula = format_polynomial(fit_polynomial(points, 2))
+    assert compile_formula(formula)(40) == pytest.approx(expected_sg(40), abs=1e-6)
+    assert format_polynomial([1.0, -0.5]) == "1-0.5*tilt"
+    with pytest.raises(ValueError):
+        fit_polynomial(points[:2], 2)
+    with pytest.raises(ValueError):
+        fit_polynomial([(30, 1.0), (30, 1.01), (30, 1.02)], 2)
+    assert plato_to_sg(sg_to_plato(1.048)) == pytest.approx(1.048, abs=1e-4)
+
+
+def test_calibration_api(client):
+    points = [{"tilt": 25.0, "value": 1.0, "unit": "SG", "note": "Wasser"},
+              {"tilt": 45.0, "value": 10.0, "unit": "P"},
+              {"tilt": 60.0, "value": 1.060}]
+    assert client.get("/api/gravity/calibration").json() == {"points": []}
+    saved = client.put("/api/gravity/calibration", json={"points": points}).json()["points"]
+    assert saved[2] == {"tilt": 60.0, "value": 1.06, "unit": "SG", "note": ""}
+    assert client.get("/api/gravity/calibration").json()["points"] == saved
+
+    fit = client.post("/api/gravity/fit", json={"points": points, "degree": 2}).json()
+    assert fit["rmse"] < 1e-6                         # 3 points, degree 2: exact
+    assert fit["residuals"][1]["sg"] == pytest.approx(plato_to_sg(10.0))
+    assert compile_formula(fit["formula"])(25) == pytest.approx(1.0, abs=1e-5)
+
+    linear = client.post("/api/gravity/fit", json={"points": points, "degree": 1}).json()
+    assert linear["rmse"] > 0
+    assert client.post("/api/gravity/fit", json={"points": points[:1], "degree": 1}).status_code == 422
+
+
+def test_send_now_ignores_throttle_and_uses_current_formula(tmp_path):
+    seen = {}
+    with make_client(tmp_path, GF_URL, capture_handler(seen), min_interval=3600) as client:
+        client.post("/ispindel", json=PAYLOAD)                        # forwarded, starts throttle
+        client.post("/ispindel", json={**PAYLOAD, "angle": 50.0})     # skipped
+        assert [r["fwd_status"] for r in client.get("/api/readings").json()] == ["ok", "skipped"]
+
+        client.put("/api/settings", json={"gravity_formula": FORMULA, "gravity_mode": "formula"})
+        row = client.post("/api/forward/now", json={}).json()
+        assert row["fwd_status"] == "ok" and row["angle"] == 50.0
+        assert seen["body"]["gravity"] == round(expected_sg(50.0), 4)
+        assert row["gravity_corr"] == pytest.approx(expected_sg(50.0))
+        assert client.post("/api/forward/now", json={"device": "unknown"}).status_code == 404
+
+
+def test_send_now_without_url(client):
+    client.post("/ispindel", json=PAYLOAD)
+    assert client.post("/api/forward/now", json={}).status_code == 409

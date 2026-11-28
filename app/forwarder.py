@@ -18,7 +18,7 @@ class ForwardResult:
 
 
 class Forwarder:
-    """Posts the iSpindel payload unchanged to the Grainfather endpoint."""
+    """Posts the (converted) iSpindel payload to the Grainfather endpoint."""
 
     def __init__(self, url: str, timeout: float, transport: httpx.AsyncBaseTransport | None = None):
         self.url = url

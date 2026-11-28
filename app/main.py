@@ -6,17 +6,19 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from . import __version__
 from .config import Settings
-from .db import READING_FIELDS, Database
+from .db import READING_FIELDS, VIEW_ACTIVE, VIEW_ALL, Database, View
 from .forwarder import Forwarder, mask_url
+from .gravity import (MAX_CALIBRATION_POINTS, MAX_FORMULA_CHARS, GravityPolicy, compile_formula,
+                      fit_polynomial, format_polynomial, plato_to_sg, sg_to_plato)
 
 log = logging.getLogger("ispindel")
 
@@ -115,6 +117,71 @@ class ForwardPolicy:
 class SettingsUpdate(BaseModel):
     forward_enabled: bool | None = None
     forward_min_interval: int | None = Field(default=None, ge=0, le=86400)
+    gravity_mode: Literal["device", "formula"] | None = None
+    gravity_formula: str | None = Field(default=None, max_length=MAX_FORMULA_CHARS)
+    grainfather_unit: Literal["SG", "P"] | None = None
+
+
+class CalibrationPoint(BaseModel):
+    tilt: float = Field(ge=0, le=90)
+    value: float = Field(gt=0)                # reference reading (hydrometer / refractometer)
+    unit: Literal["SG", "P"] = "SG"
+    note: str = Field(default="", max_length=100)
+
+    def sg(self) -> float:
+        return plato_to_sg(self.value) if self.unit == "P" else self.value
+
+
+class Calibration(BaseModel):
+    points: list[CalibrationPoint] = Field(max_length=MAX_CALIBRATION_POINTS)
+
+
+class FitRequest(Calibration):
+    degree: int = Field(default=2, ge=1, le=3)
+
+
+class Selection(BaseModel):
+    """Readings of one view (active / all / brew id) in a time window, optionally of one device."""
+    since: float | None = None
+    until: float | None = None
+    device: str | None = None
+    view: str = VIEW_ACTIVE
+
+
+class AssignRequest(Selection):
+    batch_id: int | None = None          # None + no new_batch_name = remove the assignment
+    new_batch_name: str | None = Field(default=None, max_length=100)
+    archive: bool = False                # archive the target brew afterwards
+
+
+class BatchCreate(BaseModel):
+    name: str = Field(min_length=1, max_length=100)
+    current: bool = False
+
+
+class BatchUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    archived: bool | None = None
+    current: bool | None = None
+
+
+def parse_view(view: str) -> View:
+    if view in (VIEW_ACTIVE, VIEW_ALL):
+        return view
+    try:
+        return int(view)
+    except ValueError:
+        raise HTTPException(422, f"Unbekannte Ansicht {view!r}") from None
+
+
+class ForwardNow(BaseModel):
+    device: str | None = None
+
+
+class FormulaPreview(BaseModel):
+    formula: str = Field(max_length=MAX_FORMULA_CHARS)
+    angle: float
+    temperature: float | None = None
 
 
 def create_app(settings: Settings | None = None,
@@ -126,6 +193,29 @@ def create_app(settings: Settings | None = None,
     forwarder = Forwarder(settings.grainfather_url, settings.forward_timeout, transport)
     broker = Broker()
     policy = ForwardPolicy(db, settings)
+    gravity = GravityPolicy(db, settings.gravity_formula, settings.grainfather_unit)
+
+    # Brew (Sud) that new readings are assigned to.
+    def current_batch_id() -> int | None:
+        value = db.get_settings().get("current_batch_id", "")
+        return int(value) if value else None
+
+    def set_current_batch(batch_id: int | None) -> None:
+        db.set_setting("current_batch_id", "" if batch_id is None else str(batch_id))
+
+    def batches_state() -> dict:
+        return {"batches": db.batches(), "current_batch_id": current_batch_id()}
+
+    def get_batch(batch_id: int) -> dict:
+        batch = db.batch(batch_id)
+        if batch is None:
+            raise HTTPException(404, "Sud nicht gefunden")
+        return batch
+
+    def data_changed() -> dict:
+        state = batches_state()
+        broker.publish("reload", state)
+        return state
     db.fail_pending_forwards("Abgebrochen: Relay wurde während der Weiterleitung neu gestartet")
 
     @asynccontextmanager
@@ -134,6 +224,9 @@ def create_app(settings: Settings | None = None,
                  mask_url(forwarder.url) if forwarder.enabled else "disabled")
         if forwarder.enabled:
             log.info("Forwarding %s, min. interval %d s", "ON" if policy.enabled else "OFF", policy.min_interval)
+        log.info("Gravity: %s, sent to Grainfather as %s",
+                 f"own formula {gravity.formula_text}" if gravity.mode == "formula" else "iSpindel value",
+                 gravity.unit)
         yield
         await forwarder.aclose()
         db.close()
@@ -146,12 +239,13 @@ def create_app(settings: Settings | None = None,
             if removed:
                 log.info("Purged %d readings older than %d days", removed, settings.retention_days)
 
-    async def forward_reading(reading_id: int, body: bytes, content_type: str | None) -> None:
+    async def forward_reading(reading_id: int, body: bytes, content_type: str | None) -> dict | None:
         result = await forwarder.forward(body, content_type)
         row = db.update_forward(reading_id, status=result.status, http=result.http,
                                 ms=result.ms, response=result.response)
         if row:
             broker.publish("update", row)
+        return row
 
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
@@ -169,32 +263,93 @@ def create_app(settings: Settings | None = None,
             "grainfather_url": mask_url(forwarder.url) if forwarder.enabled else None,
             "retention_days": settings.retention_days,
             **policy.as_dict(),
+            **gravity.as_dict(),
         }
 
     @app.put("/api/settings")
-    async def put_settings(update: SettingsUpdate) -> dict:
+    async def put_settings(update: SettingsUpdate) -> JSONResponse:
+        try:
+            gravity.update(update.gravity_formula, update.grainfather_unit, update.gravity_mode)
+        except ValueError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=422)
         policy.update(update.forward_enabled, update.forward_min_interval)
-        log.info("Settings changed: forwarding %s, min. interval %d s",
-                 "ON" if policy.enabled else "OFF", policy.min_interval)
+        log.info("Settings changed: forwarding %s, min. interval %d s, gravity %s, formula %r, unit %s",
+                 "ON" if policy.enabled else "OFF", policy.min_interval, gravity.mode, gravity.formula_text,
+                 gravity.unit)
+        current = {**policy.as_dict(), **gravity.as_dict()}
+        broker.publish("settings", current)
+        return JSONResponse(current)
+
+    @app.post("/api/gravity/preview")
+    async def preview_gravity(req: FormulaPreview) -> JSONResponse:
+        try:
+            sg = compile_formula(req.formula)(req.angle, req.temperature)
+        except ValueError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=422)
+        return JSONResponse({"sg": sg, "plato": sg_to_plato(sg)})
+
+    @app.get("/api/gravity/calibration")
+    async def get_calibration() -> dict:
+        return {"points": gravity.calibration}
+
+    @app.put("/api/gravity/calibration")
+    async def put_calibration(req: Calibration) -> dict:
+        gravity.set_calibration([pt.model_dump() for pt in req.points])
+        return {"points": gravity.calibration}
+
+    @app.post("/api/gravity/fit")
+    async def fit_gravity(req: FitRequest) -> JSONResponse:
+        points = [(pt.tilt, pt.sg()) for pt in req.points]
+        try:
+            coefficients = fit_polynomial(points, req.degree)
+        except ValueError as exc:
+            return JSONResponse({"detail": str(exc)}, status_code=422)
+        formula = format_polynomial(coefficients)
+        fitted = compile_formula(formula)   # evaluate the rounded formula the user will actually get
+        residuals = [{"tilt": t, "sg": g, "fit": fitted(t), "delta": fitted(t) - g} for t, g in points]
+        rmse = (sum(r["delta"] ** 2 for r in residuals) / len(residuals)) ** 0.5
+        return JSONResponse({"formula": formula, "coefficients": coefficients, "residuals": residuals, "rmse": rmse})
+
+    # Manual send: the newest reading, converted with the current formula/unit, regardless of
+    # master switch and throttle. Counts as a send attempt for the throttle.
+    @app.post("/api/forward/now")
+    async def forward_now(req: ForwardNow) -> JSONResponse:
+        if not forwarder.enabled:
+            return JSONResponse({"detail": "GRAINFATHER_URL ist nicht gesetzt"}, status_code=409)
+        row = db.latest_reading(req.device)
+        if row is None:
+            return JSONResponse({"detail": "Noch kein Datensatz zum Senden"}, status_code=404)
+        try:
+            payload = json.loads(row["raw"])
+        except json.JSONDecodeError:
+            payload = None
+        if not isinstance(payload, dict):
+            return JSONResponse({"detail": "Letzter Datensatz ist kein iSpindel-JSON"}, status_code=422)
+        converted = gravity.convert(payload, row["raw"].encode(), extract_fields(payload))
+        policy.last_attempt = time.time()
         broker.publish("settings", policy.as_dict())
-        return policy.as_dict()
+        broker.publish("update", db.prepare_resend(row["id"], gravity_corr=converted.gravity_sg,
+                                                   fwd_payload=converted.body.decode("utf-8", errors="replace")))
+        log.info("Manual send of reading #%d", row["id"])
+        return JSONResponse(await forward_reading(row["id"], converted.body, "application/json"))
 
     @app.get("/api/devices")
     async def get_devices() -> list[dict]:
         return db.devices()
 
     @app.get("/api/readings")
-    async def get_readings(hours: float | None = 24, device: str | None = None,
+    async def get_readings(hours: float | None = 24, device: str | None = None, view: str = VIEW_ACTIVE,
                            limit: int = 20000) -> list[dict]:
         since = time.time() - hours * 3600 if hours else None
-        return db.readings(since=since, device=device, limit=min(limit, 100000))
+        return db.readings(since=since, device=device, view=parse_view(view), limit=min(limit, 100000))
 
     @app.get("/api/readings.csv")
-    async def get_readings_csv(hours: float | None = None, device: str | None = None) -> Response:
+    async def get_readings_csv(hours: float | None = None, device: str | None = None,
+                               view: str = VIEW_ACTIVE) -> Response:
         since = time.time() - hours * 3600 if hours else None
-        rows = db.readings(since=since, device=device, limit=1_000_000)
-        columns = ["id", "received_at", "remote_addr", *READING_FIELDS,
-                   "fwd_status", "fwd_http", "fwd_ms", "fwd_response", "raw"]
+        rows = db.readings(since=since, device=device, view=parse_view(view), limit=1_000_000)
+        columns = ["id", "received_at", "remote_addr", "batch_id", *READING_FIELDS,
+                   "fwd_status", "fwd_http", "fwd_ms", "fwd_response", "fwd_payload", "raw"]
         buffer = io.StringIO()
         writer = csv.writer(buffer, delimiter=";")
         writer.writerow(columns)
@@ -203,6 +358,68 @@ def create_app(settings: Settings | None = None,
             writer.writerow([row.get(c) for c in columns])
         return Response(buffer.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="ispindel.csv"'})
+
+    def selection_args(sel: Selection) -> dict:
+        return {"since": sel.since, "until": sel.until, "device": sel.device or None, "view": parse_view(sel.view)}
+
+    @app.post("/api/selection/count")
+    async def count_selection(sel: Selection) -> dict:
+        return db.count_readings(**selection_args(sel))
+
+    @app.post("/api/selection/assign")
+    async def assign_selection(req: AssignRequest) -> dict:
+        args = selection_args(req)
+        batch_id = req.batch_id
+        if req.new_batch_name and req.new_batch_name.strip():
+            batch_id = db.create_batch(req.new_batch_name.strip())
+        elif batch_id is not None:
+            get_batch(batch_id)
+        elif req.archive:
+            raise HTTPException(422, "Zum Archivieren einen Sud wählen oder anlegen")
+        moved = db.assign_readings(batch_id, **args)
+        if req.archive:
+            db.update_batch(batch_id, archived=True)
+            if current_batch_id() == batch_id:
+                set_current_batch(None)
+        log.info("Assigned %d readings to brew %s%s", moved, batch_id, " (archived)" if req.archive else "")
+        return {"moved": moved, "batch_id": batch_id, **data_changed()}
+
+    @app.post("/api/selection/delete")
+    async def delete_selection(sel: Selection) -> dict:
+        deleted = db.delete_readings(**selection_args(sel))
+        log.info("Deleted %d readings (%s)", deleted, sel.model_dump())
+        return {"deleted": deleted, **data_changed()}
+
+    @app.get("/api/batches")
+    async def get_batches() -> dict:
+        return batches_state()
+
+    @app.post("/api/batches")
+    async def create_batch(req: BatchCreate) -> dict:
+        batch_id = db.create_batch(req.name.strip())
+        if req.current:
+            set_current_batch(batch_id)
+        return {"batch_id": batch_id, **data_changed()}
+
+    @app.patch("/api/batches/{batch_id}")
+    async def update_batch(batch_id: int, req: BatchUpdate) -> dict:
+        get_batch(batch_id)
+        db.update_batch(batch_id, name=req.name.strip() if req.name else None, archived=req.archived)
+        if req.current is True:
+            db.update_batch(batch_id, archived=False)
+            set_current_batch(batch_id)
+        elif (req.current is False or req.archived) and current_batch_id() == batch_id:
+            set_current_batch(None)
+        return data_changed()
+
+    @app.delete("/api/batches/{batch_id}")
+    async def delete_batch(batch_id: int, with_readings: bool = False) -> dict:
+        get_batch(batch_id)
+        affected = db.delete_batch(batch_id, with_readings=with_readings)
+        if current_batch_id() == batch_id:
+            set_current_batch(None)
+        log.info("Deleted brew %d, %d readings %s", batch_id, affected, "deleted" if with_readings else "kept")
+        return {"affected": affected, **data_changed()}
 
     @app.get("/api/events")
     async def events(request: Request) -> StreamingResponse:
@@ -235,6 +452,10 @@ def create_app(settings: Settings | None = None,
             log.warning("Received non-JSON payload on /%s: %.200s", path, raw)
 
         fields = extract_fields(payload)
+        converted = gravity.convert(payload, body, fields)
+        fields["gravity_corr"] = converted.gravity_sg
+        if converted.note:
+            log.warning("Gravity formula not applied: %s", converted.note)
         now = time.time()
         if not forwarder.enabled:
             fwd_status, skip_reason = "disabled", None
@@ -249,17 +470,20 @@ def create_app(settings: Settings | None = None,
             fields=fields,
             fwd_status=fwd_status,
             fwd_response=skip_reason,
+            fwd_payload=converted.body.decode("utf-8", errors="replace"),
+            batch_id=current_batch_id(),
         )
-        log.info("Reading #%d from %s: RSSI=%s gravity=%s temp=%s battery=%s – forward: %s",
+        log.info("Reading #%d from %s: RSSI=%s gravity=%s corrected=%s temp=%s battery=%s – forward: %s",
                  row["id"], fields.get("device_name"), fields.get("rssi"), fields.get("gravity"),
-                 fields.get("temperature"), fields.get("battery"), skip_reason or fwd_status)
+                 fields.get("gravity_corr"), fields.get("temperature"), fields.get("battery"),
+                 skip_reason or fwd_status)
         broker.publish("reading", row)
         if fwd_status == "pending":
             broker.publish("settings", policy.as_dict())
 
         # Answer the iSpindel right away so it can go back to sleep; forward afterwards.
         if fwd_status == "pending":
-            background.add_task(forward_reading, row["id"], body, request.headers.get("content-type"))
+            background.add_task(forward_reading, row["id"], converted.body, request.headers.get("content-type"))
         background.add_task(purge)
         return JSONResponse({"status": "ok", "id": row["id"]})
 

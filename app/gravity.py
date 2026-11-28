@@ -1,0 +1,216 @@
+import ast
+import json
+import logging
+import operator
+from dataclasses import dataclass
+from typing import Any, Callable
+
+from .db import Database
+
+log = logging.getLogger("ispindel.gravity")
+
+MAX_FORMULA_CHARS = 500
+# Same variable names as the iSpindel firmware formula (tilt in degrees, temp in device units).
+VARIABLES = ("tilt", "temp")
+UNITS = ("SG", "P")
+# Where the forwarded gravity comes from: the iSpindel's own value or the relay's formula.
+MODES = ("device", "formula")
+MAX_CALIBRATION_POINTS = 50
+# Grainfather treats "gravity" as degrees Plato unless the device name ends with ",SG".
+SG_SUFFIX = ",SG"
+
+_BINARY = {ast.Add: operator.add, ast.Sub: operator.sub, ast.Mult: operator.mul,
+           ast.Div: operator.truediv, ast.Pow: operator.pow}
+_UNARY = {ast.UAdd: operator.pos, ast.USub: operator.neg}
+
+Formula = Callable[[float, float | None], float]
+
+
+def compile_formula(text: str) -> Formula:
+    """Parse an iSpindel-style polynomial like ``0.95 + 0.0016*tilt + 1.7e-6*tilt^2``.
+
+    Only numbers, ``tilt``, ``temp``, + - * / ^ (or **) and parentheses are allowed.
+    Raises ValueError with a message suitable for the dashboard.
+    """
+    text = text.strip()
+    if not text:
+        raise ValueError("Formel ist leer")
+    if len(text) > MAX_FORMULA_CHARS:
+        raise ValueError(f"Formel ist länger als {MAX_FORMULA_CHARS} Zeichen")
+    try:
+        tree = ast.parse(text.replace("^", "**"), mode="eval")
+    except SyntaxError as exc:
+        raise ValueError(f"Formel ist ungültig: {exc.msg}") from None
+
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Load, *_BINARY, *_UNARY)):
+            continue
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            continue
+        if isinstance(node, ast.Name) and node.id in VARIABLES:
+            continue
+        label = node.id if isinstance(node, ast.Name) else ast.unparse(node) if isinstance(node, ast.expr) else type(node).__name__
+        raise ValueError(f"Nicht erlaubt in der Formel: {label!r} (erlaubt: Zahlen, tilt, temp, + - * / ^)")
+
+    def evaluate(node: ast.AST, env: dict[str, float | None]) -> float:
+        if isinstance(node, ast.Expression):
+            return evaluate(node.body, env)
+        if isinstance(node, ast.Constant):
+            return float(node.value)   # floats only: huge integer powers would never finish
+        if isinstance(node, ast.Name):
+            value = env[node.id]
+            if value is None:
+                raise ValueError(f"{node.id} fehlt im Datensatz")
+            return value
+        if isinstance(node, ast.UnaryOp):
+            return _UNARY[type(node.op)](evaluate(node.operand, env))
+        return _BINARY[type(node.op)](evaluate(node.left, env), evaluate(node.right, env))
+
+    def formula(tilt: float, temp: float | None = None) -> float:
+        try:
+            result = evaluate(tree, {"tilt": tilt, "temp": temp})
+        except (ArithmeticError, TypeError) as exc:
+            raise ValueError(f"Formel nicht berechenbar: {exc}") from None
+        if isinstance(result, complex):
+            raise ValueError("Formel liefert keine reelle Zahl")
+        return result
+
+    formula(45.0, 20.0)   # surface e.g. division by zero right away
+    return formula
+
+
+def sg_to_plato(sg: float) -> float:
+    return -616.868 + 1111.14 * sg - 630.272 * sg ** 2 + 135.997 * sg ** 3
+
+
+def plato_to_sg(plato: float) -> float:
+    return 1 + plato / (258.6 - plato / 258.2 * 227.1)
+
+
+def fit_polynomial(points: list[tuple[float, float]], degree: int) -> list[float]:
+    """Least-squares polynomial through (tilt, sg) points; returns coefficients c0..c<degree>."""
+    if not 1 <= degree <= 3:
+        raise ValueError("Grad muss 1, 2 oder 3 sein")
+    if len({round(t, 6) for t, _ in points}) <= degree:
+        raise ValueError(f"Für Grad {degree} werden mindestens {degree + 1} Punkte mit verschiedenen Winkeln gebraucht")
+    n = degree + 1
+    # Normal equations A c = b with A[i][j] = sum t^(i+j), b[i] = sum sg * t^i; Gauss with partial pivoting.
+    a = [[sum(t ** (i + j) for t, _ in points) for j in range(n)] + [sum(g * t ** i for t, g in points)]
+         for i in range(n)]
+    for col in range(n):
+        pivot = max(range(col, n), key=lambda r: abs(a[r][col]))
+        if abs(a[pivot][col]) < 1e-12:
+            raise ValueError("Punkte reichen für diesen Grad nicht aus")
+        a[col], a[pivot] = a[pivot], a[col]
+        for r in range(n):
+            if r != col:
+                f = a[r][col] / a[col][col]
+                a[r] = [x - f * y for x, y in zip(a[r], a[col])]
+    return [a[i][n] / a[i][i] for i in range(n)]
+
+
+def format_polynomial(coefficients: list[float]) -> str:
+    """Coefficients c0..cn as an iSpindel formula, e.g. ``0.959105+0.00160272*tilt+1.72568e-06*tilt^2``."""
+    terms = []
+    for power, c in enumerate(coefficients):
+        value = f"{c:.8g}"
+        term = value if power == 0 else f"{value}*tilt" if power == 1 else f"{value}*tilt^{power}"
+        terms.append(term if not terms or term.startswith("-") else "+" + term)
+    return "".join(terms)
+
+
+@dataclass
+class Converted:
+    gravity_sg: float | None   # corrected gravity in SG (None if neither formula nor device value)
+    body: bytes                # body to forward to Grainfather
+    note: str | None           # why the formula could not be applied, if so
+
+
+class GravityPolicy:
+    """Gravity source (iSpindel value or own formula) and Grainfather unit. Persisted in the DB like ForwardPolicy."""
+
+    def __init__(self, db: Database, formula: str, unit: str) -> None:
+        self._db = db
+        stored = db.get_settings()
+        self.unit = stored.get("grainfather_unit", unit.upper())
+        if self.unit not in UNITS:
+            log.warning("Unknown GRAINFATHER_UNIT %r, using SG", self.unit)
+            self.unit = "SG"
+        self.formula_text = ""
+        self._formula: Formula | None = None
+        try:
+            self._set_formula(stored.get("gravity_formula", formula))
+        except ValueError as exc:
+            log.error("Ignoring invalid gravity formula: %s", exc)
+        # Without a stored choice, a configured formula means "use it".
+        self.mode = stored.get("gravity_mode", "formula" if self._formula else "device")
+        if self.mode not in MODES or (self.mode == "formula" and self._formula is None):
+            self.mode = "device"
+        try:
+            self.calibration = json.loads(stored.get("calibration_points", "[]"))
+        except json.JSONDecodeError:
+            self.calibration = []
+
+    def _set_formula(self, text: str) -> None:
+        text = text.strip()
+        self._formula = compile_formula(text) if text else None
+        self.formula_text = text
+
+    def as_dict(self) -> dict:
+        return {"gravity_mode": self.mode, "gravity_formula": self.formula_text, "grainfather_unit": self.unit}
+
+    def update(self, formula: str | None, unit: str | None, mode: str | None = None) -> None:
+        """Raises ValueError for an invalid formula, unit or mode; nothing is changed then."""
+        if unit is not None and unit not in UNITS:
+            raise ValueError(f"Einheit muss eine von {', '.join(UNITS)} sein")
+        if mode is not None and mode not in MODES:
+            raise ValueError(f"Modus muss einer von {', '.join(MODES)} sein")
+        compiled = self._formula
+        if formula is not None:
+            compiled = compile_formula(formula) if formula.strip() else None
+        if (mode or self.mode) == "formula" and compiled is None:
+            raise ValueError("Für „eigene Formel“ bitte eine Formel eingeben")
+        if formula is not None:
+            self._set_formula(formula)
+            self._db.set_setting("gravity_formula", self.formula_text)
+        if unit is not None:
+            self.unit = unit
+            self._db.set_setting("grainfather_unit", unit)
+        if mode is not None:
+            self.mode = mode
+            self._db.set_setting("gravity_mode", mode)
+
+    def set_calibration(self, points: list[dict]) -> None:
+        self.calibration = points
+        self._db.set_setting("calibration_points", json.dumps(points))
+
+    def compute(self, fields: dict[str, Any]) -> tuple[float | None, str | None]:
+        """Corrected gravity in SG and, if the formula could not be applied, the reason."""
+        device = fields.get("gravity")
+        if self.mode == "device" or self._formula is None:
+            return device, None
+        if fields.get("angle") is None:
+            return device, "Kein Winkel im Datensatz – Gravity der iSpindel verwendet"
+        try:
+            return self._formula(fields["angle"], fields.get("temperature")), None
+        except ValueError as exc:
+            return device, f"{exc} – Gravity der iSpindel verwendet"
+
+    def convert(self, payload: Any, body: bytes, fields: dict[str, Any]) -> Converted:
+        gravity, note = self.compute(fields)
+        if not isinstance(payload, dict) or gravity is None:
+            return Converted(gravity, body, note)
+
+        out = dict(payload)
+        gravity_key = next((k for k in out if str(k).lower() == "gravity"), "gravity")
+        name_key = next((k for k in out if str(k).lower() == "name"), "name")
+        name = str(out.get(name_key) or "iSpindel")
+        if name.upper().endswith(SG_SUFFIX):
+            name = name[:-len(SG_SUFFIX)]
+        if self.unit == "SG":
+            out[gravity_key] = round(gravity, 4)
+            out[name_key] = name + SG_SUFFIX
+        else:
+            out[gravity_key] = round(sg_to_plato(gravity), 2)
+            out[name_key] = name
+        return Converted(gravity, json.dumps(out).encode(), note)
