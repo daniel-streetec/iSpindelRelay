@@ -98,6 +98,10 @@ Stolpersteine:
   **nicht** (Stand 2026-11-28: Navigation zu `127.0.0.1:8091`/`localhost:8091` endet auf einer Fehlerseite, beim
   Server kommt kein Request an). Nicht lange debuggen: Wenn es nach 1–2 Versuchen nicht geht, die UI-Prüfung als
   „nicht im Browser verifiziert“ melden und den User bitten, die Test-Schritte selbst durchzugehen.
+- **Headless-Chrome (funktioniert):** `"C:\Program Files\Google\Chrome\Application\chrome.exe" --headless=new`
+  mit `--screenshot` oder `--remote-debugging-port=9222` plus kleinem Node-Skript (Node hat eingebautes WebSocket)
+  für das Chrome DevTools Protocol: Viewport setzen, klicken, Konsolenfehler lesen, Screenshots. Keine neue
+  Abhängigkeit nötig. Tabs schließen, sonst hängt das Limit von 6 Verbindungen pro Host (SSE) neue Requests auf.
 - **Ohne Browser:**
   - JS-Syntax: den `<script>`-Block aus `app/static/index.html` in eine Datei im Scratchpad extrahieren und
     `node --check` darauf laufen lassen.
