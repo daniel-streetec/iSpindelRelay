@@ -57,6 +57,8 @@
 }
 
 * { box-sizing: border-box; }
+/* Author display rules (flex, inline-flex) would otherwise beat the UA's [hidden] { display: none }. */
+[hidden] { display: none !important; }
 body {
   margin: 0;
   background: var(--bg);
