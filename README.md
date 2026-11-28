@@ -112,7 +112,8 @@ Im Konfigurationsportal der iSpindel:
 1. Repo auf GitHub/Gitea/… pushen.
 2. Portainer → *Stacks* → *Add stack* → *Repository*, Repo-URL eintragen, Compose path `docker-compose.yml`.
 3. Unter *Environment variables* `GRAINFATHER_URL` setzen (optional `FORWARD_MIN_INTERVAL` usw.).
-4. *Deploy the stack*. Portainer baut das Image auf dem Host. Für Updates *Pull and redeploy* verwenden.
+4. *Deploy the stack*. Portainer baut das Image auf dem Host. Für Updates *Pull and redeploy* verwenden: das Image
+   wird dabei immer neu gebaut (`pull_policy: build`), nie aus einer Registry geholt.
 
 **Variante B – ohne Git-Remote**
 
@@ -121,8 +122,8 @@ Im Konfigurationsportal der iSpindel:
 docker build -t ispindel-relay:latest .
 ```
 
-Danach in Portainer einen Stack per *Web editor* anlegen, den Inhalt von `docker-compose.yml` einfügen und die Zeile
-`build: .` entfernen. Das lokal gebaute Image `ispindel-relay:latest` wird dann verwendet.
+Danach in Portainer einen Stack per *Web editor* anlegen, den Inhalt von `docker-compose.yml` einfügen und die Zeilen
+`build: .` und `pull_policy: build` entfernen. Das lokal gebaute Image `ispindel-relay:latest` wird dann verwendet.
 
 Die Daten liegen im Volume `ispindel-data` und überleben damit Updates.
 

@@ -2,6 +2,9 @@ services:
   ispindel-relay:
     build: .
     image: ispindel-relay:latest
+    # The image only exists locally: never pull it, rebuild on every deploy instead.
+    # Without this, Portainer's "Re-pull image" fails with "pull access denied for ispindel-relay".
+    pull_policy: build
     container_name: ispindel-relay
     restart: unless-stopped
     ports:
