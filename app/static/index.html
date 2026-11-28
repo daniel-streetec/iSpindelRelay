@@ -109,10 +109,10 @@ select, button, .btn {
 .gf-ctl { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; font-size: 13px; color: var(--text-2); }
 .gf-ctl label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
 .gf-ctl input[type=number] { width: 72px; font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--input-border); border-radius: 6px; padding: 2px 6px; }
-.switch input { appearance: none; width: 30px; height: 18px; margin: 0; border-radius: 9px; background: var(--input-border); position: relative; cursor: pointer; transition: background .15s; }
-.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--surface); transition: left .15s; }
+.switch input[type=checkbox] { appearance: none; width: 40px; height: 24px; margin: 0; border-radius: 12px; background: var(--input-border); position: relative; cursor: pointer; transition: background .15s; }
+.switch input::after { content: ""; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--surface); transition: left .15s; }
 .switch input:checked { background: var(--good); }
-.switch input:checked::after { left: 14px; }
+.switch input:checked::after { left: 18px; }
 
 .card { padding: 14px; margin-bottom: 16px; min-width: 0; }
 .card-sec + .card-sec { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--grid); }
@@ -139,7 +139,7 @@ button:disabled { opacity: .5; cursor: default; }
 .seg button:disabled { opacity: .45; }
 .batch-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; }
 .batch-row > b, .batch-row > label[for] { min-width: 110px; }
-.batch-row input[type=text], .batch-row input[type=datetime-local] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--input-border); border-radius: 6px; padding: 4px 8px; min-width: 0; }
+.batch-row input[type=text], .batch-row input[type=number], .batch-row input[type=datetime-local] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--input-border); border-radius: 6px; padding: 4px 8px; min-width: 0; }
 .batch-row input[type=text] { width: 180px; }
 .batch-row label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
 .batch-info { color: var(--text-2); font-size: 13px; margin: -4px 0 12px; font-variant-numeric: tabular-nums; }
@@ -212,6 +212,23 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
 .m-only { display: none; }
 .flash td { animation: flash 2s ease-out; }
 @keyframes flash { from { background: color-mix(in srgb, var(--series) 22%, transparent); } }
+/* Touch targets: at least 24 px everywhere (WCAG 2.5.8), 44 px on touch screens. */
+input[type=checkbox] { width: 18px; height: 18px; margin: 3px; }
+.actions button, .menu summary { min-height: 28px; padding: 4px 10px; }
+.menu summary { display: flex; align-items: center; }
+details.card > summary, .calib > summary, details.tools > summary { min-height: 28px; padding: 4px 0; }
+.tile .label button.link { padding: 4px 0; margin: -4px 0; }
+.batch-row input, .batch-row select, .formula input, .formula select, .gf-ctl input[type=number], .confirm input { min-height: 32px; }
+.batch-row select, .formula select { padding-top: 4px; padding-bottom: 4px; }
+@media (pointer: coarse) {
+  button, select, .btn, .menu summary, input:not([type=checkbox]) { min-height: 44px; }
+  button.link { min-height: 32px; }
+  #rows button.link { min-height: 0; }   /* the whole row is the touch target */
+  input[type=checkbox] { width: 22px; height: 22px; }
+  .switch input[type=checkbox] { width: 44px; height: 26px; border-radius: 13px; }
+  .switch input::after { width: 22px; height: 22px; }
+  .switch input:checked::after { left: 20px; }
+}
 /* Wide screens: monitoring (chart, table) in the main column, settings (Grainfather, brews) beside it. */
 @media (min-width: 1600px) {
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(440px, 30vw, 640px); gap: 16px; align-items: start; }
@@ -220,6 +237,8 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
 /* Phone: compact header (selects side by side, period buttons full width), 2-column tiles, shorter chart. */
 @media (max-width: 600px) {
   main { padding: 12px 12px 40px; }
+  /* iOS Safari zooms into fields with a font size below 16 px and stays zoomed. */
+  input, select, textarea { font-size: 16px !important; }
   header { gap: 10px; margin-bottom: 12px; }
   .controls { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .controls select { min-width: 0; width: 100%; }
