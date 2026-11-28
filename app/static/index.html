@@ -502,20 +502,28 @@ async function getJSON(url) {
   return res.json();
 }
 
+// Readings without a name (non-JSON posts, misconfigured devices) form their own device. Its key must
+// not be "", which the API reads as "all devices".
+const NO_NAME = "__none__";
+const devKey = (name) => name ?? NO_NAME;
+const deviceName = (key) => key === NO_NAME ? "(ohne Namen)" : key;
+const matchesDevice = (r) => devKey(r.device_name) === state.device;
+
 async function loadDevices() {
   state.devices = await getJSON("/api/devices");
   const sel = $("device");
-  const names = state.devices.map((d) => d.name ?? "");
-  if (!names.includes(state.device)) state.device = names[0] ?? "";
+  const keys = state.devices.map((d) => devKey(d.name));
+  // Default: the most recently seen named device, the nameless one only if there is nothing else.
+  if (!keys.includes(state.device)) state.device = keys.find((k) => k !== NO_NAME) ?? keys[0] ?? "";
   sel.innerHTML = state.devices.length
-    ? state.devices.map((d) => `<option value="${esc(d.name ?? "")}">${esc(deviceLabel(d))}</option>`).join("")
+    ? state.devices.map((d) => `<option value="${esc(devKey(d.name))}">${esc(deviceLabel(d))}</option>`).join("")
     : '<option value="">keine Geräte</option>';
   sel.value = state.device;
 }
-const deviceLabel = (d) => `${d.name ?? "(ohne Namen)"} (${d.count.toLocaleString("de-DE")})`;
+const deviceLabel = (d) => `${deviceName(devKey(d.name))} (${d.count.toLocaleString("de-DE")})`;
 // Live updates only touch the label, so an open dropdown stays open.
 function updateDeviceOption(d) {
-  const opt = [...$("device").options].find((o) => o.value === (d.name ?? ""));
+  const opt = [...$("device").options].find((o) => o.value === devKey(d.name));
   if (opt) opt.textContent = deviceLabel(d);
 }
 
@@ -1095,7 +1103,7 @@ async function postJSON(url, body, method = "POST") {
 // Human-readable scope of the selection; "broad" ones (no time bounds or all devices) need an extra confirmation.
 function selectionScope(sel = selection()) {
   const view = state.view === "all" ? "Alle Daten" : batchView() ? `Sud „${batchName(state.view)}“` : "Ansicht „Aktuell“";
-  const device = sel.device ? `Gerät „${sel.device}“` : "alle Geräte";   // an empty name selects all devices server-side
+  const device = sel.device ? `Gerät „${deviceName(sel.device)}“` : "alle Geräte";   // no device = all devices server-side
   const time = sel.since == null && sel.until == null ? "ohne Zeitgrenze"
     : sel.since == null ? `bis ${fmtDate(sel.until)}` : sel.until == null ? `ab ${fmtDate(sel.since)}`
     : `${fmtDate(sel.since)} – ${fmtDate(sel.until)}`;
@@ -1104,7 +1112,7 @@ function selectionScope(sel = selection()) {
 
 let selSeq = 0, selCount = 0, selLast = null;
 async function updateSelection() {
-  $("selDeviceName").textContent = state.device || "(ohne Namen)";
+  $("selDeviceName").textContent = state.device ? deviceName(state.device) : "Gerät";
   hideDeleteConfirm();
   const scope = selectionScope();
   const seq = ++selSeq;
@@ -1365,8 +1373,8 @@ function connectEvents() {
   };
   es.onerror = () => { if (!loadFailed) setLive(false, "getrennt – verbinde neu…"); };
   es.addEventListener("reading", async (ev) => {
-    const r = JSON.parse(ev.data), name = r.device_name ?? "";
-    const dev = state.devices.find((d) => (d.name ?? "") === name);
+    const r = JSON.parse(ev.data);
+    const dev = state.devices.find((d) => devKey(d.name) === devKey(r.device_name));
     if (dev) { dev.count++; dev.last_seen = r.received_at; updateDeviceOption(dev); }
     const batch = state.batches.find((b) => b.id === r.batch_id);
     if (batch) { batch.count++; batch.first ??= r.received_at; batch.last = r.received_at; updateBatchRow(batch); }
@@ -1376,7 +1384,7 @@ function connectEvents() {
       await loadDevices();
       if (state.device !== before) return loadReadings();
     }
-    if (name !== state.device || !inView(r)) return;
+    if (!matchesDevice(r) || !inView(r)) return;
     state.readings.push(r);
     pruneWindow();
     renderTiles(); renderChart(); renderTable(r.id);

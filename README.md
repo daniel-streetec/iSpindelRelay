@@ -160,7 +160,7 @@ hochsetzen. Grainfather bekommt dann nur jede X-te Sendung bzw. gar keine.
 | Methode | Pfad | |
 |---|---|---|
 | `POST` | *beliebig* (z. B. `/ispindel`) | Datensatz der iSpindel annehmen |
-| `GET` | `/api/readings?hours=24&device=<name>` | Datensätze (`hours=0` = alle) |
+| `GET` | `/api/readings?hours=24&device=<name>` | Datensätze (`hours=0` = alle, `device=__none__` = Datensätze ohne Gerätenamen, ohne `device` = alle Geräte) |
 | `GET` | `/api/readings.csv` | CSV-Export (gleiche Parameter) |
 | `GET` | `/api/devices` | bekannte Geräte |
 | `GET` | `/api/config` | Konfiguration + aktueller Weiterleitungsstatus |

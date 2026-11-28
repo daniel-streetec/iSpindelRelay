@@ -356,3 +356,21 @@ def test_send_now_ignores_throttle_and_uses_current_formula(tmp_path):
 def test_send_now_without_url(client):
     client.post("/ispindel", json=PAYLOAD)
     assert client.post("/api/forward/now", json={}).status_code == 409
+
+
+def test_unnamed_device_filter(client):
+    named = client.post("/ispindel", json=PAYLOAD).json()["id"]
+    unnamed = client.post("/ispindel", content=b"not json").json()["id"]
+    assert [d["name"] for d in client.get("/api/devices").json()] == [None, "iSpindel000"]
+
+    assert ids(client, device="__none__") == [unnamed]
+    assert ids(client, device="iSpindel000") == [named]
+    assert ids(client) == [named, unnamed]                  # no filter = all devices
+    assert client.post("/api/selection/count", json={"device": "__none__"}).json()["count"] == 1
+
+    with make_client(client.app_db_path.parent, GF_URL, ok_handler) as gf:
+        assert gf.post("/api/forward/now", json={"device": "__none__"}).status_code == 422   # not iSpindel JSON
+        assert gf.post("/api/forward/now", json={"device": "iSpindel000"}).json()["id"] == named
+
+    assert client.post("/api/selection/delete", json={"device": "__none__"}).json()["deleted"] == 1
+    assert ids(client) == [named]

@@ -56,6 +56,18 @@ VIEW_ACTIVE = "active"
 VIEW_ALL = "all"
 View = str | int
 
+# Device filter value for readings without a name (non-JSON posts, misconfigured devices).
+# An empty/None device filter means "all devices".
+DEVICE_NONE = "__none__"
+
+
+def device_clause(device: str | None) -> tuple[str | None, list]:
+    if not device:
+        return None, []
+    if device == DEVICE_NONE:
+        return "device_name IS NULL", []
+    return "device_name = ?", [device]
+
 
 class Database:
     """Thin thread-safe wrapper around a single SQLite connection."""
@@ -126,10 +138,10 @@ class Database:
         return dict(row) if row else None
 
     def latest_reading(self, device: str | None = None) -> dict | None:
-        sql, params = "SELECT * FROM readings", []
-        if device:
-            sql += " WHERE device_name = ?"
-            params.append(device)
+        sql = "SELECT * FROM readings"
+        clause, params = device_clause(device)
+        if clause:
+            sql += " WHERE " + clause
         with self._lock:
             row = self._conn.execute(sql + " ORDER BY received_at DESC LIMIT 1", params).fetchone()
         return dict(row) if row else None
@@ -151,9 +163,10 @@ class Database:
         if until is not None:
             clauses.append("received_at <= ?")
             params.append(until)
-        if device:
-            clauses.append("device_name = ?")
-            params.append(device)
+        clause, device_params = device_clause(device)
+        if clause:
+            clauses.append(clause)
+            params.extend(device_params)
         if view == VIEW_ACTIVE:
             clauses.append("(batch_id IS NULL OR batch_id NOT IN (SELECT id FROM batches WHERE archived = 1))")
         elif view != VIEW_ALL:
