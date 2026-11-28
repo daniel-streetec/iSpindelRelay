@@ -247,6 +247,10 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
 .m-only { display: none; }
 .d-only { display: inline; }
 table.one-gravity .c-grav-dev { display: none; }
+table.one-device .c-dev { display: none; }
+tr.brew-sep td { padding: 10px 8px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--grid); background: none; }
+/* Wide screens: keep the numbers close together instead of spreading them over the whole card. */
+#secData table { max-width: 1100px; }
 .flash td { animation: flash 2s ease-out; }
 @keyframes flash { from { background: color-mix(in srgb, var(--series) 22%, transparent); } }
 /* Touch targets: at least 24 px everywhere (WCAG 2.5.8), 44 px on touch screens. */
@@ -302,7 +306,8 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
   #rows td.c-time { grid-column: 1 / 3; }
   #rows td.c-rssi { grid-column: 3; justify-self: end; }
   #rows td.c-fwd { justify-self: end; }
-  #rows tr.detail { display: block; }
+  #rows tr.detail, #rows tr.brew-sep { display: block; }
+  #rows tr.brew-sep td { display: block; padding: 12px 0 4px; }
   #rows tr.detail td { display: block; padding: 8px; }
   .detail-grid { grid-template-columns: minmax(0, 1fr); }
   .m-only { display: inline; }
@@ -429,7 +434,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
     <div class="table-wrap rows-wrap">
       <table>
         <thead><tr>
-          <th>Zeit</th><th>Gerät</th><th class="num">RSSI</th><th class="num">Winkel</th>
+          <th>Zeit</th><th class="c-dev">Gerät</th><th class="num">RSSI</th><th class="num">Winkel</th>
           <th class="num c-grav-dev" id="thGravDev">Gravity (iSpindel)</th><th class="num" id="thGravCorr">Gravity</th><th class="num">Temp.</th><th class="num">Batterie</th>
           <th class="num">Intervall</th><th>Grainfather</th>
         </tr></thead>
@@ -1422,12 +1427,20 @@ function onChartUp(ev) {
 function rowHTML(r) {
   return `<tr class="row" data-id="${r.id}">` +
     `<td class="c-time"><button type="button" class="link" aria-expanded="${state.open.has(r.id)}" aria-controls="detail-${r.id}">${fmtTime(r.received_at)}</button></td>` +
-    `<td class="opt">${esc(r.device_name ?? "–")}${r.batch_id != null && !batchView() ? ` <span class="muted">· ${esc(batchName(r.batch_id))}</span>` : ""}</td>` +
+    `<td class="opt c-dev">${esc(r.device_name ?? "–")}</td>` +
     `<td class="num c-rssi">${r.rssi == null ? "–" : `${r.rssi}<span class="m-only"> dBm</span> ${rssiBadge(r.rssi)}`}</td>` +
     `<td class="num opt">${fmtNum(r.angle, 2)}</td><td class="num opt c-grav-dev">${fmtGrav(r.gravity)}</td><td class="num c-corr">${fmtGrav(r.gravity_corr)}<span class="m-only">${r.gravity_corr != null ? " " + gravUnit().unit : ""}</span></td>` +
     `<td class="num c-temp">${esc(fmtUnit(r.temperature, 1, tempUnit(r)))}</td>` +
     `<td class="num opt">${fmtUnit(r.battery, 2, "V")}</td><td class="num opt">${r.interval ? fmtDuration(r.interval) : "–"}</td>` +
-    `<td class="c-fwd">${fwdBadge(r)}</td></tr>`;
+    `<td class="c-fwd">${r.fwd_status === "skipped" ? `<span class="muted" title="nicht gesendet: ${esc(r.fwd_response)}">–</span>` : fwdBadge(r)}</td></tr>`;
+}
+// Brew label above the newest row of each brew (instead of repeating it in every row); only where it can change.
+function brewRowHTML(r, i, rows) {
+  if (batchView() || (i > 0 && rows[i - 1].batch_id === r.batch_id)) return "";
+  if (i === 0 && rows.every((x) => x.batch_id === r.batch_id) && r.batch_id === state.currentBatch) return "";
+  const b = state.batches.find((x) => x.id === r.batch_id);
+  return `<tr class="brew-sep"><td colspan="10">${r.batch_id == null ? "ohne Sud" : `Sud „${esc(b?.name ?? batchName(r.batch_id))}“` +
+    (r.batch_id === state.currentBatch ? " · läuft" : b?.archived ? " · archiviert" : "")}</td></tr>`;
 }
 function detailHTML(r) {
   let raw = r.raw;
@@ -1449,7 +1462,9 @@ function renderTable(flashId) {
   const focusId = active?.closest("[data-id], [data-detail]")?.dataset;
   const focusSel = !focusId ? null : focusId.id ? `tr.row[data-id="${focusId.id}"] button.link`
     : `tr.detail[data-detail="${focusId.detail}"] button[data-calangle]`;
-  $("rows").innerHTML = rows.map((r) => rowHTML(r) + (state.open.has(r.id) ? detailHTML(r) : "")).join("");
+  $("rows").innerHTML = rows.map((r, i) => brewRowHTML(r, i, rows) + rowHTML(r) + (state.open.has(r.id) ? detailHTML(r) : "")).join("");
+  // A single device is selected (the normal case): its name in every row is redundant.
+  $("rows").closest("table").classList.toggle("one-device", !!state.device);
   if (focusSel) $("rows").querySelector(focusSel)?.focus({ preventScroll: true });
   $("noRows").hidden = rows.length > 0;
   const total = state.readings.length;
