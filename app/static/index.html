@@ -112,7 +112,8 @@ select, button, .btn {
 .tile .value .status { font-size: 20px; font-weight: 650; gap: 8px; }
 .tile .value .status svg { width: 20px; height: 20px; }
 .tile .sub { color: var(--text-2); font-size: 13px; margin-top: 2px; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.tile .sub .status { white-space: normal; }   /* long counts (e.g. "1152 verpasst in 12 Lücken") wrap inside the tile */
+.tile .sub .status { white-space: normal; }
+.tile .sub .nw { white-space: nowrap; }   /* "SW 1,061" etc. wrap as a whole */   /* long counts (e.g. "1152 verpasst in 12 Lücken") wrap inside the tile */
 
 .status { display: inline-flex; align-items: center; gap: 5px; font-size: 13px; color: var(--text); white-space: nowrap; }
 .status.wrap { white-space: normal; }   /* messages, as opposed to short status labels */
@@ -960,11 +961,13 @@ function renderTiles() {
   // Reception within the time window: rate, gaps, RSSI spread.
   const { gaps, expected, received } = findGaps(rs);
   if (expected) {
-    const missed = expected - received;
-    $("tLoss").innerHTML = `${fmtNum(received / expected * 100, 1)} <small>%</small>`;
-    $("tLossSub").innerHTML = missed
-      ? statusBadge("warn", "var(--serious-ink)", `${missed} verpasst in ${gaps.length} Lücke${gaps.length === 1 ? "" : "n"}`)
-      : statusBadge("good", "var(--good)", "keine Lücken");
+    const missed = expected - received, rate = received / expected;
+    const missedText = `${missed} verpasst in ${gaps.length} Lücke${gaps.length === 1 ? "" : "n"}`;
+    // A few percent missed transmissions are normal for an iSpindel; warn only on a poor rate or a long outage.
+    const poor = rate < 0.9 || gaps.some((gp) => gp.to - gp.from > 3600);
+    $("tLoss").innerHTML = `${fmtNum(rate * 100, 1)} <small>%</small>`;
+    $("tLossSub").innerHTML = !missed ? statusBadge("good", "var(--good)", "keine Lücken")
+      : poor ? statusBadge("warn", "var(--serious-ink)", missedText) : esc(missedText);
   } else {
     $("tLoss").textContent = "–";
     $("tLossSub").textContent = rs.length ? "zu wenig Daten im Zeitraum" : "keine Daten im Zeitraum";
@@ -1029,15 +1032,15 @@ function gravityProgress(current) {
     } else if (before != null) {
       const d = gravUnit().p ? sgToPlato(now) - sgToPlato(before) : now - before;
       const txt = `${d < 0 ? "−" : d > 0 ? "+" : "±"}${fmtNum(Math.abs(d), gravUnit().p ? 1 : 4)}${gravUnit().p ? " °P" : ""}`;
-      parts.push(`<span title="Änderung gegenüber 24 h vorher">${txt} in 24 h</span>`);
+      parts.push(`<span class="nw" title="Änderung gegenüber 24 h vorher">${txt} in 24 h</span>`);
     }
   }
   const last = pts[pts.length - 1];
   const brew = state.batches.find((b) => b.id === (batchView() ? state.view : last?.batch_id));
   if (brew?.og) {
     const att = (brew.og - current) / (brew.og - 1) * 100;
-    parts.push(`<span title="Stammwürze: Median der ersten 2 h von „${esc(brew.name)}“">SW ${gravUnit().p ? `${fmtNum(sgToPlato(brew.og), 1)} °P` : fmtNum(brew.og, 3)}</span>`,
-      `<span title="scheinbarer Vergärungsgrad">sVG ${fmtNum(Math.max(0, att), 0)} %</span>`);
+    parts.push(`<span class="nw" title="Stammwürze: Median der ersten 2 h von „${esc(brew.name)}“">SW ${gravUnit().p ? `${fmtNum(sgToPlato(brew.og), 1)} °P` : fmtNum(brew.og, 3)}</span>`,
+      `<span class="nw" title="scheinbarer Vergärungsgrad (sVG)">${fmtNum(Math.max(0, att), 0)} % vergoren</span>`);
   }
   return parts.join(" · ");
 }
@@ -1332,7 +1335,8 @@ function renderChart() {
   // Outside RSSI single missed transmissions are noise (the reception tile counts them): only longer outages get
   // a band, the others just break the line.
   const bandWorthy = (gp) => state.metric === "rssi" || gp.missed >= 3 || gp.to - gp.from >= (t1 - t0) * 0.04;
-  for (const gap of gaps.filter(bandWorthy)) {
+  const bands = gaps.filter(bandWorthy);
+  for (const gap of bands) {
     svg("rect", { x: x(gap.from), y: m.t, width: Math.max(2, x(gap.to) - x(gap.from)), height: ih, fill: "var(--gap)" }, g);
   }
   const gapStarts = new Set(gaps.map((gp) => gp.from));
@@ -1357,7 +1361,8 @@ function renderChart() {
 
   const legend = [];
   if (state.metric === "rssi") legend.push(...BANDS.map((b, i) => `<span><i style="background:${b.color}"></i>${b.label} ${i === 0 ? `≥ ${b.min}` : i === BANDS.length - 1 ? `< ${BANDS[i - 1].min}` : `${b.min} … ${BANDS[i - 1].min}`}</span>`));
-  legend.push(`<span><i style="background:var(--gap);outline:1px solid var(--critical)"></i>Lücke (${gaps.reduce((a, gp) => a + gp.missed, 0)} verpasst)</span>`);
+  // Counts only the drawn bands; the reception tile has the total.
+  if (bands.length) legend.push(`<span><i style="background:var(--gap);outline:1px solid var(--critical)"></i>${bands.length === 1 ? "Ausfall" : `${bands.length} Ausfälle`} (${bands.reduce((a, gp) => a + gp.missed, 0)} verpasst)</span>`);
   $("legend").innerHTML = legend.join("");
 }
 
@@ -1556,7 +1561,7 @@ function updateGravityInfo(error) {
     const seq = ++previewSeq;
     try {
       const res = await fetch("/api/gravity/preview", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ formula, angle: last.angle, temperature: last.temperature }) });
+        body: JSON.stringify({ formula, angle: last.angle, temperature: last.temperature }), signal: withTimeout() });
       const data = await res.json();
       if (seq !== previewSeq) return;
       if (!res.ok) return updateGravityInfo(detailText(data, res.status, "Formel ungültig"));
@@ -1564,6 +1569,7 @@ function updateGravityInfo(error) {
         `<span class="muted">(${fmtNum(data.plato, 1)} °P · iSpindel ${fmtNum(last.gravity, 4)})</span>`;
     } catch (err) {
       console.error(err);
+      if (seq === previewSeq) info.innerHTML = `${prefix}<span class="muted">Vorschau nicht verfügbar (${esc(errorText(err))})</span>`;
     }
   }, 250);
 }
@@ -2175,6 +2181,8 @@ $("calRows").addEventListener("click", (ev) => {
   saveCalibration();
 });
 $("calDegree").addEventListener("change", renderCalibration);
+// Wide screens: bring the opened calibration into view inside the side column instead of a second scroll.
+$("calib").addEventListener("toggle", () => { if ($("calib").open) $("calib").scrollIntoView({ block: "nearest" }); });
 $("gravCard").open = loadPref("gravOpen", false);
 $("gravCard").addEventListener("toggle", () => savePref("gravOpen", $("gravCard").open));
 $("calApply").addEventListener("click", () => {
