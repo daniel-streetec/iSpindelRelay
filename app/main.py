@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Literal
 
 import httpx
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field, model_validator
 
@@ -75,7 +75,10 @@ class Broker:
             try:
                 queue.put_nowait(message)
             except asyncio.QueueFull:
-                pass
+                # Slow client: drop its backlog and tell it to reload instead of silently losing events.
+                while not queue.empty():
+                    queue.get_nowait()
+                queue.put_nowait("event: resync\ndata: {}\n\n")
 
 
 class ForwardPolicy:
@@ -358,9 +361,9 @@ def create_app(settings: Settings | None = None,
 
     @app.get("/api/readings")
     async def get_readings(hours: float | None = 24, device: str | None = None, view: str = VIEW_ACTIVE,
-                           limit: int = 20000) -> list[dict]:
+                           limit: int = Query(20000, ge=1, le=100000)) -> list[dict]:
         since = time.time() - hours * 3600 if hours else None
-        return db.readings(since=since, device=device, view=parse_view(view), limit=min(limit, 100000))
+        return db.readings(since=since, device=device, view=parse_view(view), limit=limit)
 
     @app.get("/api/readings.csv")
     async def get_readings_csv(hours: float | None = None, device: str | None = None,
@@ -469,6 +472,9 @@ def create_app(settings: Settings | None = None,
     # device, so accept any path.
     @app.post("/{path:path}")
     async def ingest(path: str, request: Request, background: BackgroundTasks) -> JSONResponse:
+        # A POST to an unknown API path (typo, outdated cached UI) is an error, not a measurement.
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(404, "Unbekannter API-Pfad")
         body = await request.body()
         raw = body.decode("utf-8", errors="replace")
         try:

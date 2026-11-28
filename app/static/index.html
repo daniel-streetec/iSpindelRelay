@@ -1361,9 +1361,14 @@ async function updateSelection() {
   const seq = ++selSeq;
   selCount = selLast = null;
   $("assignBtn").disabled = $("deleteSel").disabled = true;
+  const sel = selection();
+  if (!fieldError("selTo", sel.since != null && sel.until != null && sel.until < sel.since ? "„bis“ liegt vor „von“" : "", false)) {
+    $("selInfo").innerHTML = `${esc(scope.text)}: <span class="muted">Zeitraum ungültig</span>`;
+    return;
+  }
   $("selInfo").innerHTML = `${esc(scope.text)}: <span class="muted">zähle…</span>`;
   try {
-    const c = await postJSON("/api/selection/count", selection());
+    const c = await postJSON("/api/selection/count", sel);
     if (seq !== selSeq) return;
     selCount = c.count; selLast = c.last;
     $("selInfo").innerHTML = c.count
@@ -1664,6 +1669,7 @@ function connectEvents() {
     if (!loadFailed) setLive("off", "getrennt – verbinde neu…");
   };
   on("ping", () => {});
+  on("resync", () => recover());   // the server dropped events for this (slow) connection
   on("reading", async (ev) => {
     const r = JSON.parse(ev.data);
     const dev = state.devices.find((d) => devKey(d.name) === devKey(r.device_name));

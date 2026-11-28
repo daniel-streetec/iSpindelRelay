@@ -132,7 +132,7 @@ Im Konfigurationsportal der iSpindel:
 - **Service Type:** HTTP
 - **Server Address:** IP des Docker-Hosts
 - **Server Port:** `8080` (bzw. `HOST_PORT`)
-- **Server URL:** `/ispindel` (der Pfad ist egal, jeder POST wird angenommen)
+- **Server URL:** `/ispindel` (der Pfad ist egal, jeder POST wird angenommen, außer auf `/api/…`)
 
 ## Deployment mit Portainer (Ubuntu-Host)
 
@@ -186,7 +186,7 @@ hochsetzen. Grainfather bekommt dann nur jede X-te Sendung bzw. gar keine.
 
 | Methode | Pfad | |
 |---|---|---|
-| `POST` | *beliebig* (z. B. `/ispindel`) | Datensatz der iSpindel annehmen |
+| `POST` | *beliebig* (z. B. `/ispindel`, außer `/api/…`) | Datensatz der iSpindel annehmen |
 | `GET` | `/api/readings?hours=24&device=<name>` | Datensätze (`hours=0` = alle, `device=__none__` = Datensätze ohne Gerätenamen, ohne `device` = alle Geräte) |
 | `GET` | `/api/readings.csv` | CSV-Export (gleiche Parameter) |
 | `GET` | `/api/devices` | bekannte Geräte |

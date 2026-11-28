@@ -422,3 +422,21 @@ def test_calibration_value_ranges(client, point, ok):
     assert resp.status_code == (200 if ok else 422)
     if not ok:
         assert "Referenzwert" in resp.json()["detail"][0]["msg"]
+
+
+def test_unknown_api_post_is_rejected_and_limit_validated(client):
+    assert client.post("/api/foo", json=PAYLOAD).status_code == 404
+    assert client.get("/api/readings").json() == []
+    assert client.post("/api-ispindel", json=PAYLOAD).status_code == 200      # only the api/ prefix is reserved
+    for limit in (0, -1, 100001):
+        assert client.get("/api/readings", params={"limit": limit}).status_code == 422
+    assert len(client.get("/api/readings", params={"limit": 1}).json()) == 1
+
+
+def test_broker_resyncs_slow_clients():
+    from app.main import Broker
+    broker = Broker()
+    queue = broker.subscribe()
+    for i in range(101):
+        broker.publish("reading", {"id": i})
+    assert queue.qsize() == 1 and queue.get_nowait().startswith("event: resync")
