@@ -344,7 +344,7 @@ const METRICS = {
   rssi:        { label: "RSSI (dBm)", unit: "dBm", digits: 0 },
   gravity_corr: { label: "Gravity korrigiert (SG)", unit: "", digits: 4 },
   gravity:     { label: "Gravity laut iSpindel", unit: "", digits: 4 },
-  temperature: { label: "Temperatur", unit: "°", digits: 1 },
+  temperature: { label: "Temperatur", unit: "°", digits: 1 },   // unit comes from the readings (temp_units)
   angle:       { label: "Winkel (°)", unit: "°", digits: 2 },
   battery:     { label: "Batterie (V)", unit: "V", digits: 2 },
 };
@@ -380,6 +380,8 @@ function savePref(key, value) {
 
 // ---------- formatting ----------
 const fmtNum = (v, d) => v == null ? "–" : Number(v).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
+const fmtUnit = (v, d, unit) => v == null ? "–" : `${fmtNum(v, d)} ${unit}`;
+const tempUnit = (r) => r?.temp_units === "K" ? "K" : `°${r?.temp_units ?? ""}`;
 const fmtTime = (ts) => new Date(ts * 1000).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 function fmtAgo(seconds) {
   if (seconds < 60) return `${Math.round(seconds)} s`;
@@ -676,8 +678,8 @@ function renderChart() {
   const el = $("chart");
   el.replaceChildren();
   const metric = METRICS[state.metric];
-  $("chartTitle").textContent = metric.label;
   const points = state.readings.filter((r) => r[state.metric] != null);
+  $("chartTitle").textContent = state.metric === "temperature" ? `${metric.label} (${tempUnit(points[points.length - 1])})` : metric.label;
   const W = el.clientWidth, H = el.clientHeight;
   el.setAttribute("viewBox", `0 0 ${W} ${H}`);
   chartGeom = null;
@@ -785,9 +787,9 @@ function onChartMove(ev) {
   const tip = $("tip");
   tip.innerHTML =
     `<div class="t">${fmtTime(p.received_at)}</div>` +
-    `RSSI <b>${p.rssi ?? "–"} dBm</b> ${p.rssi != null ? rssiBadge(p.rssi) : ""}<br>` +
-    `Gravity <b>${fmtNum(p.gravity_corr, 4)}</b> <span class="muted">(iSpindel ${fmtNum(p.gravity, 4)})</span> · Temp <b>${fmtNum(p.temperature, 1)}°</b><br>` +
-    `Winkel <b>${fmtNum(p.angle, 2)}°</b> · Batterie <b>${fmtNum(p.battery, 2)} V</b><br>` +
+    `RSSI <b>${fmtUnit(p.rssi, 0, "dBm")}</b> ${p.rssi != null ? rssiBadge(p.rssi) : ""}<br>` +
+    `Gravity <b>${fmtNum(p.gravity_corr, 4)}</b> <span class="muted">(iSpindel ${fmtNum(p.gravity, 4)})</span> · Temp <b>${fmtUnit(p.temperature, 1, tempUnit(p))}</b><br>` +
+    `Winkel <b>${fmtUnit(p.angle, 2, "°")}</b> · Batterie <b>${fmtUnit(p.battery, 2, "V")}</b><br>` +
     `Grainfather ${fwdBadge(p)}` +
     (inGap ? `<div style="margin-top:4px">${statusBadge("warn", "var(--critical)", `Lücke ${fmtDuration(inGap.to - inGap.from)}, ~${inGap.missed} verpasst`)}</div>` : "");
   tip.style.display = "block";
@@ -806,8 +808,8 @@ function rowHTML(r) {
     `<td>${fmtTime(r.received_at)}</td><td>${esc(r.device_name ?? "–")}${r.batch_id != null && !batchView() ? ` <span class="muted">· ${esc(batchName(r.batch_id))}</span>` : ""}</td>` +
     `<td class="num">${r.rssi ?? "–"} ${r.rssi != null ? rssiBadge(r.rssi) : ""}</td>` +
     `<td class="num">${fmtNum(r.angle, 2)}</td><td class="num">${fmtNum(r.gravity, 4)}</td><td class="num">${fmtNum(r.gravity_corr, 4)}</td>` +
-    `<td class="num">${fmtNum(r.temperature, 1)}${r.temp_units ? " " + esc(r.temp_units) : ""}</td>` +
-    `<td class="num">${fmtNum(r.battery, 2)} V</td><td class="num">${r.interval ? fmtDuration(r.interval) : "–"}</td>` +
+    `<td class="num">${esc(fmtUnit(r.temperature, 1, tempUnit(r)))}</td>` +
+    `<td class="num">${fmtUnit(r.battery, 2, "V")}</td><td class="num">${r.interval ? fmtDuration(r.interval) : "–"}</td>` +
     `<td>${fwdBadge(r)}</td></tr>`;
 }
 function detailHTML(r) {
