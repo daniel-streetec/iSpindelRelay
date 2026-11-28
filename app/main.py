@@ -6,12 +6,12 @@ import logging
 import time
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import BackgroundTasks, FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from . import __version__
 from .config import Settings
@@ -169,19 +169,23 @@ class DeleteRequest(Selection):
     expected_count: int | None = None    # count the user confirmed; a different count is rejected (409)
 
 
+# Leading/trailing blanks are stripped; a blank name is rejected (422).
+BrewName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=100)]
+
+
 class AssignRequest(Selection):
     batch_id: int | None = None          # None + no new_batch_name = remove the assignment
-    new_batch_name: str | None = Field(default=None, max_length=100)
+    new_batch_name: BrewName | None = None
     archive: bool = False                # archive the target brew afterwards
 
 
 class BatchCreate(BaseModel):
-    name: str = Field(min_length=1, max_length=100)
+    name: BrewName
     current: bool = False
 
 
 class BatchUpdate(BaseModel):
-    name: str | None = Field(default=None, min_length=1, max_length=100)
+    name: BrewName | None = None
     archived: bool | None = None
     current: bool | None = None
 
@@ -392,8 +396,8 @@ def create_app(settings: Settings | None = None,
     async def assign_selection(req: AssignRequest) -> dict:
         args = selection_args(req)
         batch_id = req.batch_id
-        if req.new_batch_name and req.new_batch_name.strip():
-            batch_id = db.create_batch(req.new_batch_name.strip())
+        if req.new_batch_name:
+            batch_id = db.create_batch(req.new_batch_name)
         elif batch_id is not None:
             get_batch(batch_id)
         elif req.archive:
@@ -424,7 +428,7 @@ def create_app(settings: Settings | None = None,
 
     @app.post("/api/batches")
     async def create_batch(req: BatchCreate) -> dict:
-        batch_id = db.create_batch(req.name.strip())
+        batch_id = db.create_batch(req.name)
         if req.current:
             set_current_batch(batch_id)
         return {"batch_id": batch_id, **data_changed()}
@@ -432,7 +436,7 @@ def create_app(settings: Settings | None = None,
     @app.patch("/api/batches/{batch_id}")
     async def update_batch(batch_id: int, req: BatchUpdate) -> dict:
         get_batch(batch_id)
-        db.update_batch(batch_id, name=req.name.strip() if req.name else None, archived=req.archived)
+        db.update_batch(batch_id, name=req.name, archived=req.archived)
         if req.current is True:
             db.update_batch(batch_id, archived=False)
             set_current_batch(batch_id)

@@ -128,8 +128,10 @@ class Database:
 
     def last_forward_attempt(self) -> float | None:
         with self._lock:
+            # fwd_at: a manual resend of an older reading counts from when it was sent.
             row = self._conn.execute(
-                "SELECT MAX(received_at) FROM readings WHERE fwd_status IN ('pending', 'ok', 'error')").fetchone()
+                "SELECT MAX(COALESCE(fwd_at, received_at)) FROM readings "
+                "WHERE fwd_status IN ('pending', 'ok', 'error')").fetchone()
         return row[0]
 
     def last_forward(self) -> dict | None:

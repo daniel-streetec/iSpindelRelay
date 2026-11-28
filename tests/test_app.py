@@ -467,3 +467,24 @@ def test_batches_report_original_gravity(client):
     post_at(client, 9000, gravity=1.050)
     batch = client.get("/api/batches").json()["batches"][0]
     assert batch["id"] == batch_id and batch["og"] == pytest.approx(1.0615)          # median of the first 2 h
+
+
+def test_throttle_after_restart_counts_manual_send(tmp_path):
+    with make_client(tmp_path, GF_URL, ok_handler, min_interval=3600) as client:
+        client.app_db_path = tmp_path / "test.db"
+        rid = post_at(client, 1000)   # an old reading, sent manually now
+        assert client.post("/api/forward/now", json={}).json()["id"] == rid
+    with make_client(tmp_path, GF_URL, ok_handler, min_interval=3600) as client:
+        client.post("/ispindel", json=PAYLOAD)
+        assert client.get("/api/readings", params={"hours": 0}).json()[-1]["fwd_status"] == "skipped"
+
+
+def test_blank_brew_names_are_rejected(client):
+    post_at(client, 1000)
+    assert client.post("/api/batches", json={"name": "   "}).status_code == 422
+    batch_id = client.post("/api/batches", json={"name": "IPA"}).json()["batch_id"]
+    assert client.patch(f"/api/batches/{batch_id}", json={"name": " "}).status_code == 422
+    client.post("/api/selection/assign", json={"batch_id": batch_id})
+    # A blank new name must not fall through to "remove the assignment".
+    assert client.post("/api/selection/assign", json={"new_batch_name": "  "}).status_code == 422
+    assert client.get("/api/readings", params={"hours": 0}).json()[0]["batch_id"] == batch_id
