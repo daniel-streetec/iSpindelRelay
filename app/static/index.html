@@ -250,8 +250,9 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
 table.one-gravity .c-grav-dev { display: none; }
 table.one-device .c-dev { display: none; }
 tr.brew-sep td { padding: 10px 8px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); border-bottom: 1px solid var(--grid); background: none; }
-/* Wide screens: keep the numbers close together instead of spreading them over the whole card. */
-#secData table { max-width: 1100px; }
+/* Wide screens: the Grainfather column takes the extra width, so the numbers stay close together while rule lines
+   and hover still run across the whole card. */
+#secData th:last-child, #secData td:last-child { width: 100%; }
 .flash td { animation: flash 2s ease-out; }
 @keyframes flash { from { background: color-mix(in srgb, var(--series) 22%, transparent); } }
 /* Touch targets: at least 24 px everywhere (WCAG 2.5.8), 44 px on touch screens. */
