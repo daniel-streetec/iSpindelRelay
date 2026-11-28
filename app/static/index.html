@@ -142,6 +142,11 @@ button.danger { color: var(--critical); }
 button.danger[data-armed] { background: var(--critical); color: var(--surface); border-color: var(--critical); }
 .actions { display: flex; flex-wrap: wrap; gap: 4px; }
 .actions button { padding: 2px 8px; font-size: 12px; }
+.menu { display: inline-flex; gap: 4px; }
+.menu summary { list-style: none; cursor: pointer; padding: 0 8px; font-size: 12px; line-height: 20px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
+.menu summary::-webkit-details-marker { display: none; }
+.menu[open] summary { background: var(--text); color: var(--surface); }
+.menu .actions { padding-left: 8px; border-left: 1px solid var(--grid); }
 .card-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 8px; }
 .card-head .hint { color: var(--text-3); font-size: 12px; }
 .chart-wrap { position: relative; }
@@ -227,8 +232,10 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       <div class="value" id="tFwd" style="font-size:20px">–</div>
       <div class="sub" id="tFwdSub">&nbsp;</div>
       <div class="gf-ctl" id="gfCtl" hidden>
-        <label class="switch"><input type="checkbox" id="gfOn"> Senden</label>
-        <label>max. alle <input type="number" id="gfInt" min="0" max="86400" step="1"> s</label>
+        <label class="switch"><input type="checkbox" id="gfOn"> Automatisch weiterleiten</label>
+        <label>max. alle <input type="number" id="gfInt" min="0" max="86400" step="1" aria-describedby="gfIntText gfIntErr"> s</label>
+        <span id="gfIntText"></span>
+        <span class="field-err" id="gfIntErr" hidden></span>
         <button type="button" id="gfNow" title="letzten Datensatz des gewählten Geräts sofort senden, mit aktueller Formel und Einheit">Jetzt senden</button>
       </div>
     </div>
@@ -649,7 +656,9 @@ function renderForward() {
     $("tFwdSub").textContent = "GRAINFATHER_URL nicht gesetzt – es wird nur geloggt";
     return;
   }
-  if (document.activeElement !== $("gfInt")) $("gfInt").value = c.forward_min_interval;
+  // Leave the field alone while it is edited or shows an invalid entry.
+  if (document.activeElement !== $("gfInt") && $("gfInt").getAttribute("aria-invalid") !== "true") $("gfInt").value = c.forward_min_interval;
+  renderIntervalText();
   $("gfOn").checked = c.forward_enabled;
 
   const sent = state.readings.filter((r) => ["ok", "error", "pending"].includes(r.fwd_status));
@@ -658,7 +667,7 @@ function renderForward() {
   const parts = historic() ? ["aktueller Zustand, unabhängig von der Ansicht"] : [];
   if (!c.forward_enabled) {
     $("tFwd").innerHTML = statusBadge("warn", "var(--warning-ink)", "pausiert");
-    parts.push("Master-Switch aus – es wird nur geloggt");
+    parts.push("automatisches Weiterleiten aus – es wird nur geloggt");
   } else {
     $("tFwd").innerHTML = lastSent ? fwdBadge(lastSent) : '<span class="muted">noch nichts gesendet</span>';
     const wait = c.last_forward_at ? c.last_forward_at + c.forward_min_interval - Date.now() / 1000 : 0;
@@ -687,6 +696,14 @@ async function sendNow(btn) {
   } finally {
     btn.disabled = false;
   }
+}
+
+// Readable duration next to the seconds field, plus Grainfather's 15 min hint.
+function renderIntervalText() {
+  const raw = $("gfInt").value, v = Number(raw);
+  const ok = raw !== "" && Number.isInteger(v) && v >= 0 && v <= 86400;
+  $("gfIntText").innerHTML = !ok ? "" : v === 0 ? "= jede Sendung"
+    : `= ${fmtDuration(v)}` + (v < GF_MIN_GAP ? " · " + statusBadge("warn", "var(--warning-ink)", "Grainfather verwirft evtl. Daten unter 15 min") : "");
 }
 
 async function saveSettings(patch) {
@@ -1108,12 +1125,12 @@ function showMsg(id, html) {
 }
 
 // Mark an input as invalid with a message next to it (or clear it with an empty message).
-function fieldError(id, msg) {
+function fieldError(id, msg, focus = true) {
   const input = $(id), err = $(id + "Err");
   input.setAttribute("aria-invalid", String(Boolean(msg)));
   err.textContent = msg ?? "";
   err.hidden = !msg;
-  if (msg) input.focus();
+  if (msg && focus) input.focus();
   return !msg;
 }
 
@@ -1153,10 +1170,11 @@ function renderBatches() {
       `<button data-act="show">anzeigen</button>` +
       (b.archived ? `<button data-act="restore">wiederherstellen</button>` : `<button data-act="archive">archivieren</button>`) +
       (b.id === state.currentBatch ? "" : `<button data-act="current">als laufend</button>`) +
+      `<details class="menu"><summary aria-label="weitere Aktionen für „${esc(b.name)}“" title="weitere Aktionen">⋯</summary><div class="actions">` +
       `<button data-act="rename">umbenennen</button>` +
       `<button data-act="dissolve" class="danger" title="Sud löschen, Datensätze bleiben ohne Zuordnung erhalten">auflösen</button>` +
       `<button data-act="purge" class="danger" title="Sud und alle seine Datensätze endgültig löschen">mit Daten löschen</button>` +
-      `</div></td></tr>`;
+      `</div></details></div></td></tr>`;
   }).join("");
   $("noBatches").hidden = state.batches.length > 0;
 }
@@ -1281,6 +1299,7 @@ $("batchRows").addEventListener("click", (ev) => {
     case "restore": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: false }, "PATCH"), "batchMsg");
     case "current": return batchAction(() => postJSON(`/api/batches/${id}`, { current: true }, "PATCH"), "batchMsg");
     case "rename": {
+      btn.closest("details").open = false;
       const td = btn.closest("tr").firstElementChild;
       td.innerHTML = `<input type="text" maxlength="100" value="${esc(b.name)}" aria-label="Neuer Name" style="width:160px">`;
       const input = td.firstElementChild;
@@ -1412,10 +1431,11 @@ chartEl.addEventListener("pointerleave", onChartLeave);
 new ResizeObserver(() => renderChart()).observe($("chartWrap"));
 $("gfOn").addEventListener("change", (ev) => saveSettings({ forward_enabled: ev.target.checked }));
 $("gfNow").addEventListener("click", (ev) => sendNow(ev.currentTarget));
+$("gfInt").addEventListener("input", () => { fieldError("gfInt", ""); renderIntervalText(); });
 $("gfInt").addEventListener("change", (ev) => {
-  const v = Math.round(Number(ev.target.value));
-  if (Number.isFinite(v) && v >= 0 && v <= 86400) saveSettings({ forward_min_interval: v });
-  else renderForward();
+  const raw = ev.target.value, v = Number(raw);
+  if (raw !== "" && Number.isInteger(v) && v >= 0 && v <= 86400) saveSettings({ forward_min_interval: v });
+  else fieldError("gfInt", "ganze Sekunden von 0 bis 86 400 eingeben", false);   // change also fires on blur: don't trap focus
 });
 $("gravFormula").addEventListener("input", () => { gravityDirty = true; updateGravityInfo(); });
 $("gravUnit").addEventListener("change", () => { gravityDirty = true; updateGravityInfo(); });

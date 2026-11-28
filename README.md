@@ -48,7 +48,7 @@ Live-Updates laufen per Server-Sent Events, ein Reload ist nicht nötig.
 | `DB_PATH` | `data/ispindel.db` (Container: `/data/ispindel.db`) | Pfad zur SQLite-Datei |
 | `HOST_PORT` | `8080` | nur docker compose: Port auf dem Host |
 
-Master-Switch, Intervall, Formel und Einheit lassen sich **im Dashboard live ändern**. Der geänderte Wert wird in der DB gespeichert
+Master-Switch (im Dashboard „Automatisch weiterleiten“), Intervall, Formel und Einheit lassen sich **im Dashboard live ändern**. Der geänderte Wert wird in der DB gespeichert
 und gilt dann auch nach einem Neustart, die Env-Variablen sind nur die Startwerte für eine frische Datenbank.
 
 Übersprungene Datensätze werden trotzdem geloggt (Status „übersprungen“ mit Grund). Die Drosselung zählt ab dem
