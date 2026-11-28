@@ -122,7 +122,8 @@ in der Datenbank gespeichert.
 
 Das Dashboard zeigt die Gravity in der Einheit, die Grainfather bekommt (SG oder °P), die jeweils andere steht im
 Tooltip bzw. in der Kachel. Solange nur der Wert der iSpindel durchgereicht wird (beide Werte gleich), gibt es nur eine
-Reihe „Gravity“ statt „Gravity korr.“ und „Gravity iSpindel“.
+Reihe „Gravity“. Sonst heißt der angezeigte und gesendete Wert überall „Gravity“, der von der iSpindel gemeldete
+„Gravity (iSpindel)“ (auf dem Handy kurz „iSpindel“).
 
 Geloggt werden beide Werte (`gravity` = iSpindel, `gravity_corr` = korrigiert) sowie der tatsächlich an Grainfather
 gesendete JSON-Body (in der Tabelle per Klick sichtbar).

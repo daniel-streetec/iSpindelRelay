@@ -245,6 +245,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
 .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
 .muted { color: var(--text-3); }
 .m-only { display: none; }
+.d-only { display: inline; }
 table.one-gravity .c-grav-dev { display: none; }
 .flash td { animation: flash 2s ease-out; }
 @keyframes flash { from { background: color-mix(in srgb, var(--series) 22%, transparent); } }
@@ -305,6 +306,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
   #rows tr.detail td { display: block; padding: 8px; }
   .detail-grid { grid-template-columns: minmax(0, 1fr); }
   .m-only { display: inline; }
+  .d-only { display: none; }
   .calib th, .calib td { padding: 6px 4px; }
   .calib th.opt, .calib td.opt { display: none; }   /* note and fitted value don't fit at phone width */
   #gravForm .formula { flex-wrap: nowrap; }   /* "Speichern" stays next to the formula */
@@ -398,10 +400,10 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
     <div class="card-head">
       <h2 id="chartTitle">RSSI (dBm)</h2>
       <div class="seg" id="metric" role="group" aria-label="Messgröße">
-        <button data-m="rssi">RSSI</button>
-        <button data-m="gravity_corr">Gravity korr.</button>
-        <button data-m="gravity">Gravity iSpindel</button>
+        <button data-m="gravity_corr" title="der Wert, der angezeigt und an Grainfather gesendet wird">Gravity</button>
+        <button data-m="gravity" title="der Wert, den die iSpindel selbst gemeldet hat"><span class="d-only">Gravity (</span>iSpindel<span class="d-only">)</span></button>
         <button data-m="temperature">Temperatur</button>
+        <button data-m="rssi">RSSI</button>
         <button data-m="angle">Winkel</button>
         <button data-m="battery">Batterie</button>
       </div>
@@ -428,7 +430,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
       <table>
         <thead><tr>
           <th>Zeit</th><th>Gerät</th><th class="num">RSSI</th><th class="num">Winkel</th>
-          <th class="num c-grav-dev" id="thGravDev">iSpindel</th><th class="num" id="thGravCorr">korr.</th><th class="num">Temp.</th><th class="num">Batterie</th>
+          <th class="num c-grav-dev" id="thGravDev">Gravity (iSpindel)</th><th class="num" id="thGravCorr">Gravity</th><th class="num">Temp.</th><th class="num">Batterie</th>
           <th class="num">Intervall</th><th>Grainfather</th>
         </tr></thead>
         <tbody id="rows"></tbody>
@@ -590,8 +592,9 @@ const READINGS_LIMIT = 20000;   // newest rows the dashboard loads; the CSV expo
 
 const METRICS = {
   rssi:        { label: "RSSI (dBm)", name: "RSSI", unit: "dBm", digits: 0 },
-  gravity_corr: { label: "Gravity korrigiert", name: "Gravity", unit: "", digits: 4 },   // unit/digits: gravUnit()
-  gravity:     { label: "Gravity laut iSpindel", name: "Gravity (iSpindel)", unit: "", digits: 4 },
+  // "Gravity" is what is shown and sent to Grainfather (formula applied), "Gravity (iSpindel)" the device's own value.
+  gravity_corr: { label: "Gravity", name: "Gravity", unit: "", digits: 4 },   // unit/digits: gravUnit()
+  gravity:     { label: "Gravity (iSpindel)", name: "Gravity (iSpindel)", unit: "", digits: 4 },
   temperature: { label: "Temperatur", name: "Temperatur", unit: "°", digits: 1 },   // unit comes from the readings (temp_units)
   angle:       { label: "Winkel (°)", name: "Winkel", unit: "°", digits: 2 },
   battery:     { label: "Batterie (V)", name: "Batterie", unit: "V", digits: 2 },
@@ -611,8 +614,8 @@ function metricValue(p) {
 }
 function metricTitle(last) {
   if (state.metric === "temperature") return `Temperatur (${tempUnit(last)})`;
-  if (state.metric === "gravity_corr") return `${oneGravity() ? "Gravity" : "Gravity korrigiert"} (${gravUnit().unit})`;
-  if (state.metric === "gravity") return `Gravity laut iSpindel (${gravUnit().unit})`;
+  if (state.metric === "gravity_corr") return `Gravity (${gravUnit().unit})`;
+  if (state.metric === "gravity") return `Gravity (iSpindel, ${gravUnit().unit})`;
   return METRICS[state.metric].label;
 }
 // Metric buttons and table columns: a single "Gravity" when both values are the same.
@@ -620,10 +623,9 @@ function renderGravityColumns() {
   const one = oneGravity();
   if (one && state.metric === "gravity") { state.metric = "gravity_corr"; setPressed("metric", "m", state.metric); }
   $("metric").querySelector('[data-m="gravity"]').hidden = one;
-  $("metric").querySelector('[data-m="gravity_corr"]').textContent = one ? "Gravity" : "Gravity korr.";
   $("rows").closest("table").classList.toggle("one-gravity", one);
-  $("thGravCorr").textContent = one ? `Gravity (${gravUnit().unit})` : `korr. (${gravUnit().unit})`;
-  $("thGravDev").textContent = `iSpindel (${gravUnit().unit})`;
+  $("thGravCorr").textContent = `Gravity (${gravUnit().unit})`;
+  $("thGravDev").textContent = `Gravity (iSpindel, ${gravUnit().unit})`;
 }
 
 // RSSI quality bands (dBm). Status colors always come with an icon and a label.
