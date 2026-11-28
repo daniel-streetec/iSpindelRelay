@@ -63,6 +63,9 @@ View = str | int
 # An empty/None device filter means "all devices".
 DEVICE_NONE = "__none__"
 
+# A brew's original gravity is taken from its first two hours (median), see Database.batches().
+OG_WINDOW = 7200
+
 
 def device_clause(device: str | None) -> tuple[str | None, list]:
     if not device:
@@ -221,7 +224,25 @@ class Database:
                "FROM batches b LEFT JOIN readings r ON r.batch_id = b.id "
                "GROUP BY b.id ORDER BY b.created_at DESC")
         with self._lock:
-            return [{**dict(r), "archived": bool(r["archived"])} for r in self._conn.execute(sql).fetchall()]
+            rows = [{**dict(r), "archived": bool(r["archived"])} for r in self._conn.execute(sql).fetchall()]
+            for b in rows:
+                b["og"] = self._original_gravity(b)
+            return rows
+
+    def _original_gravity(self, batch: dict) -> float | None:
+        """Original gravity (SG) of a brew: median of its first OG_WINDOW seconds, once it has that much data.
+
+        The median keeps single outliers (spindle still settling, a bubble) out of the value."""
+        if batch["first"] is None or batch["last"] - batch["first"] < OG_WINDOW:
+            return None
+        values = [r[0] for r in self._conn.execute(
+            "SELECT COALESCE(gravity_corr, gravity) AS g FROM readings WHERE batch_id = ? AND received_at <= ? "
+            "AND COALESCE(gravity_corr, gravity) IS NOT NULL ORDER BY g",
+            (batch["id"], batch["first"] + OG_WINDOW)).fetchall()]
+        if not values:
+            return None
+        mid = len(values) // 2
+        return values[mid] if len(values) % 2 else (values[mid - 1] + values[mid]) / 2
 
     def batch(self, batch_id: int) -> dict | None:
         return next((b for b in self.batches() if b["id"] == batch_id), None)

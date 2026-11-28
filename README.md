@@ -3,7 +3,8 @@
 Kleiner Relay-Dienst für die iSpindel:
 
 - **empfängt** die HTTP-Posts der iSpindel und **loggt** jeden Datensatz (SQLite),
-- zeigt **RSSI live und über die Zeit** im Browser, inkl. Erkennung ausgebliebener Sendungen (Lücken),
+- zeigt den **Gärverlauf** (Gravity, Trend, Stammwürze, Vergärungsgrad) und **RSSI** live und über die Zeit im Browser,
+  inkl. Erkennung ausgebliebener Sendungen (Lücken),
 - **leitet** den Datensatz an **Grainfather** weiter und protokolliert deren Antwort,
 - reicht die Gravity der iSpindel durch **oder** rechnet sie mit einer **eigenen Formel** aus dem Winkel (im Dashboard
   umschaltbar, ohne die iSpindel neu zu konfigurieren), optional mit **Kalibrierhilfe**,
@@ -21,7 +22,11 @@ iSpindel ──HTTP POST──▶ iSpindel Relay ──(gedrosselt)──▶ Gra
 Oben vier Kacheln mit dem aktuellen Stand des gewählten Geräts:
 
 - **Gravity**: letzte (ggf. korrigierte) Gravity, groß in der Einheit, die Grainfather bekommt (SG oder °P), darunter
-  die andere Einheit, Temperatur und Akku (Hinweis „Akku“ unter 3,5 V). In einer archivierten Sud-Ansicht: Werte am Sud-Ende.
+  die andere Einheit, Temperatur und Akku (Hinweis „Akku“ unter 3,5 V). Darunter, ob die Gärung noch läuft: Änderung in
+  24 h (Median der letzten Werte gegen den Median 23–25 h vorher) bzw. „stabil seit …“, sobald sich die Gravity
+  mindestens 24 h um weniger als 0,001 SG bewegt hat, und für den Sud des Geräts **SW** (Stammwürze = Median der ersten
+  2 h des Sudes) und **sVG** (scheinbarer Vergärungsgrad). Trend und „stabil“ beziehen sich auf den gewählten Zeitraum
+  (bei „6 h“ gibt es also keinen 24-h-Trend). In einer archivierten Sud-Ansicht: Werte am Sud-Ende.
 - **Letzter Empfang** und wann der nächste fällig ist bzw. wie lange er überfällig ist, dazu **RSSI aktuell** mit
   Einstufung (gut ≥ −67, ok ≥ −75, schwach ≥ −85, darunter kritisch). Beides gilt unabhängig vom gewählten Zeitraum
   (eine verstummte Spindel wird also auch gemeldet, wenn ihr letzter Empfang länger zurückliegt), und ein Datensatz mit
@@ -32,7 +37,9 @@ Oben vier Kacheln mit dem aktuellen Stand des gewählten Geräts:
 
 Darunter:
 
-- **Diagramm** für RSSI, Gravity, Temperatur, Winkel und Batterie mit markierten Lücken. Belegen die Daten weniger
+- **Zeitraum**: „Sud“ (Standard, solange ein laufender Sud Messwerte hat) zeigt den laufenden Sud ab seinem ersten
+  Messwert, sonst 6 h, 24 h, 7 T, 30 T oder alles. Ohne laufenden Sud gelten 24 h.
+- **Diagramm** für Gravity (Standard), RSSI, Temperatur, Winkel und Batterie mit markierten Lücken. Belegen die Daten weniger
   als 20 % des Zeitraums (frischer Sud, neues Gerät), zoomt es auf die Daten („ganzes Fenster“ hebt das auf). Mit der
   Maus lässt sich ein Bereich aufziehen, Doppelklick setzt zurück; „aus Diagramm übernehmen“ bei *Daten zuordnen oder
   löschen* übernimmt den sichtbaren Bereich. Auf Touch-Geräten zeigt ein Tippen den Wert an.

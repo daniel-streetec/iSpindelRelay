@@ -456,3 +456,13 @@ def test_nameless_posts_are_not_assigned_or_forwarded(tmp_path):
     assert rows[0]["fwd_response"].startswith("Kein iSpindel-Datensatz")
     assert rows[2]["id"] == named
     assert batch["count"] == 1
+
+
+def test_batches_report_original_gravity(client):
+    batch_id = client.post("/api/batches", json={"name": "IPA", "current": True}).json()["batch_id"]
+    for ts, g in ((1000, 1.060), (2000, 1.062), (3000, 1.090), (5000, 1.061)):    # 1.090: outlier
+        post_at(client, ts, gravity=g)
+    assert client.get("/api/batches").json()["batches"][0]["og"] is None             # less than 2 h of data
+    post_at(client, 9000, gravity=1.050)
+    batch = client.get("/api/batches").json()["batches"][0]
+    assert batch["id"] == batch_id and batch["og"] == pytest.approx(1.0615)          # median of the first 2 h

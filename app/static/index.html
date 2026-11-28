@@ -323,6 +323,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
       <select id="view" aria-label="Ansicht" title="„Aktuell“ blendet archivierte Sude aus"></select>
       <select id="device" aria-label="Gerät"></select>
       <div class="seg" id="range" role="group" aria-label="Zeitraum">
+        <button data-h="sud" id="rangeSud" title="der laufende Sud ab seinem ersten Messwert" hidden>Sud</button>
         <button data-h="6">6 h</button>
         <button data-h="24">24 h</button>
         <button data-h="168">7 T</button>
@@ -344,6 +345,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
       <div class="label" id="tGravLabel">Gravity</div>
       <div class="value" id="tGrav">–</div>
       <div class="sub" id="tGravSub">&nbsp;</div>
+      <div class="sub" id="tGravTrend"></div>
     </div>
     <div class="tile">
       <div class="label">Letzter Empfang</div>
@@ -614,8 +616,8 @@ const BANDS = [
 ];
 
 const state = {
-  hours: loadPref("hours", 24),
-  metric: METRICS[loadPref("metric", "rssi")] ? loadPref("metric", "rssi") : "rssi",
+  hours: loadPref("hours", "sud"),   // a number of hours (0 = all) or "sud"
+  metric: METRICS[loadPref("metric", "gravity_corr")] ? loadPref("metric", "gravity_corr") : "gravity_corr",
   device: loadPref("device", ""),
   view: loadPref("view", "active"),
   devices: [],
@@ -768,6 +770,18 @@ function updateDeviceOption(d) {
 const batchView = () => typeof state.view === "number";
 const batchName = (id) => state.batches.find((b) => b.id === id)?.name ?? `Sud ${id}`;
 
+// Period "Sud": the running brew from its first reading on. Without a running brew that has readings, 24 h.
+const SUD = "sud";
+const runningBrew = () => state.batches.find((b) => b.id === state.currentBatch && b.first != null) ?? null;
+const rangeKey = () => state.hours === SUD && !runningBrew() ? 24 : state.hours;   // the period button shown as active
+function windowHours() {
+  if (state.hours !== SUD) return state.hours;
+  const b = runningBrew();
+  if (!b) return 24;
+  const span = Date.now() / 1000 - b.first;
+  return (span + Math.max(600, span * 0.02)) / 3600;   // a little room before the first reading
+}
+
 // Does a reading belong to the current view?
 function inView(r) {
   if (state.view === "all") return true;
@@ -796,10 +810,11 @@ function renderViewSelect() {
   $("view").innerHTML = opts.join("");
   $("view").value = String(state.view);
   // A brew view always shows the whole brew, so no period button may look active.
+  $("rangeSud").hidden = !runningBrew();
   for (const b of $("range").querySelectorAll("button")) {
     b.disabled = batchView();
     if (batchView()) b.removeAttribute("aria-pressed");
-    else b.setAttribute("aria-pressed", String(Number(b.dataset.h) === state.hours));
+    else b.setAttribute("aria-pressed", String(b.dataset.h === String(rangeKey())));
   }
   $("range").title = batchView() ? "In der Sud-Ansicht wird immer der ganze Sud gezeigt" : "";
   const b = batchView() && state.batches.find((x) => x.id === state.view);
@@ -817,7 +832,7 @@ async function loadReadings() {
   loadCtl?.abort();
   const ctl = loadCtl = new AbortController();
   liveBuffer = [];
-  const params = new URLSearchParams({ hours: batchView() ? 0 : state.hours, view: state.view });
+  const params = new URLSearchParams({ hours: batchView() ? 0 : windowHours(), view: state.view });
   if (state.device) params.set("device", state.device);
   let rows;
   try {
@@ -853,8 +868,9 @@ async function loadReadings() {
 
 // Live readings are appended, so drop the ones that slid out of the time window. Returns true if any were dropped.
 function pruneWindow() {
-  if (!state.hours || batchView()) return false;
-  const since = Date.now() / 1000 - state.hours * 3600;
+  const hours = windowHours();
+  if (!hours || batchView()) return false;
+  const since = Date.now() / 1000 - hours * 3600;
   const keep = state.readings.findIndex((r) => r.received_at >= since);
   const drop = keep < 0 ? state.readings.length : keep;
   if (drop) state.readings.splice(0, drop);
@@ -935,6 +951,46 @@ function renderMeasure() {
   if (t) parts.push(esc(fmtUnit(t.value, 1, tempUnit({ temp_units: t.unit }))));
   if (b) parts.push(b.value < LOW_BATTERY ? statusBadge("warn", "var(--warning-ink)", `Akku ${fmtNum(b.value, 2)} V`) : `Akku ${fmtNum(b.value, 2)} V`);
   $("tGravSub").innerHTML = parts.join(" · ") || "&nbsp;";
+  $("tGravTrend").innerHTML = g ? gravityProgress(g.value) : "";
+}
+
+const median = (a) => {
+  if (!a.length) return null;
+  const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+const STABLE_SG = 0.001;   // "stable": less than one gravity point of change
+const gravOf = (r) => r.gravity_corr ?? r.gravity;
+// Is the fermentation still going? Change in 24 h or "stable for", plus original gravity (OG, "SW") and apparent
+// attenuation ("sVG") of the brew the newest reading belongs to. Based on the loaded readings (time window).
+function gravityProgress(current) {
+  const pts = state.readings.filter((r) => gravOf(r) != null);
+  const parts = [];
+  if (pts.length >= 5) {
+    const end = pts[pts.length - 1].received_at, now = median(pts.slice(-5).map(gravOf));   // median: robust to noise
+    // Smoothed series (median of 5 neighbours), scanned backwards until it leaves now ± STABLE_SG.
+    let since = null;
+    for (let i = pts.length - 3; i >= 2 && since == null; i--) {
+      if (Math.abs(median(pts.slice(i - 2, i + 3).map(gravOf)) - now) >= STABLE_SG) since = pts[i].received_at;
+    }
+    const stableFor = end - (since ?? pts[0].received_at);
+    const before = median(pts.filter((r) => r.received_at >= end - 25 * 3600 && r.received_at <= end - 23 * 3600).map(gravOf));
+    if (stableFor >= 86400 && !historic()) {
+      parts.push(statusBadge("good", "var(--good)", `stabil seit ${since == null ? "mind. " : ""}${fmtAgo(stableFor)}`));
+    } else if (before != null) {
+      const d = gravUnit().p ? sgToPlato(now) - sgToPlato(before) : now - before;
+      const txt = `${d < 0 ? "−" : d > 0 ? "+" : "±"}${fmtNum(Math.abs(d), gravUnit().p ? 1 : 4)}${gravUnit().p ? " °P" : ""}`;
+      parts.push(`<span title="Änderung gegenüber 24 h vorher">${txt} in 24 h</span>`);
+    }
+  }
+  const last = pts[pts.length - 1];
+  const brew = state.batches.find((b) => b.id === (batchView() ? state.view : last?.batch_id));
+  if (brew?.og) {
+    const att = (brew.og - current) / (brew.og - 1) * 100;
+    parts.push(`<span title="Stammwürze: Median der ersten 2 h von „${esc(brew.name)}“">SW ${gravUnit().p ? `${fmtNum(sgToPlato(brew.og), 1)} °P` : fmtNum(brew.og, 3)}</span>`,
+      `<span title="scheinbarer Vergärungsgrad">sVG ${fmtNum(Math.max(0, att), 0)} %</span>`);
+  }
+  return parts.join(" · ");
 }
 const LOW_BATTERY = 3.5;   // V; the iSpindel's LiPo/Li-ion cell is nearly empty below this
 
@@ -1095,7 +1151,8 @@ function renderChart() {
   const iw = W - m.l - m.r, ih = H - m.t - m.b;
 
   const now = Date.now() / 1000;
-  let t0 = state.hours && !batchView() ? now - state.hours * 3600 : points[0].received_at;
+  const hours = batchView() ? 0 : windowHours();
+  let t0 = hours ? now - hours * 3600 : points[0].received_at;
   let t1 = batchView() ? points[points.length - 1].received_at : now;
   // Zoom: a range dragged with the mouse, or automatically onto the data when it covers less than 20 % of
   // the window (fresh brew or device); "ganzes Fenster" turns the automatic zoom off until the next load.
@@ -1104,7 +1161,7 @@ function renderChart() {
     const c = (chartZoom.t0 + chartZoom.t1) / 2, half = Math.max(60, (chartZoom.t1 - chartZoom.t0) / 2);   // at least 2 min
     t0 = c - half; t1 = c + half; zoom = "manual";
   }
-  else if (!chartFullWindow && state.hours && !batchView()) {
+  else if (!chartFullWindow && hours) {
     const first = points[0].received_at, last = points[points.length - 1].received_at, span = last - first;
     if (span < (t1 - t0) * 0.2) {
       const pad = Math.max(span * 0.05, 120);
@@ -1125,7 +1182,8 @@ function renderChart() {
   const isGrav = GRAVITY_METRICS.includes(state.metric);
   const unit = state.metric === "temperature" ? tempUnit(points[points.length - 1]) : isGrav ? gravUnit().unit : metric.unit;
   const val = (v) => fmtUnit(v, isGrav ? gravUnit().digits : metric.digits, unit).trim();
-  const range = batchView() ? `Sud „${batchName(state.view)}“` : state.hours ? `letzte ${$("range").querySelector(`[data-h="${state.hours}"]`)?.textContent ?? `${state.hours} h`}` : "alle Daten";
+  const range = batchView() ? `Sud „${batchName(state.view)}“` : rangeKey() === SUD ? `laufender Sud „${runningBrew().name}“`
+    : hours ? `letzte ${$("range").querySelector(`[data-h="${hours}"]`)?.textContent ?? `${hours} h`}` : "alle Daten";
   $("chartDesc").textContent = `${range}: ${points.length.toLocaleString("de-DE")} Werte, min ${val(lo)}, max ${val(hi)}, ` +
     `letzter ${val(vals[vals.length - 1])}, ${findGaps(state.readings).gaps.length} Lücken.`;
   if (state.metric === "rssi") { lo = Math.min(lo - 5, -90); hi = Math.max(hi + 5, -50); }
@@ -1812,7 +1870,10 @@ function connectEvents() {
     if (dev) { noteReading(dev, r); updateDeviceOption(dev); }
     if (SENT.includes(r.fwd_status)) state.config.last_forward = r;
     const batch = state.batches.find((b) => b.id === r.batch_id);
+    const firstOfBrew = batch && batch.first == null;
     if (batch) { batch.count++; batch.first ??= r.received_at; batch.last = r.received_at; updateBatchRow(batch); }
+    // The running brew got its first reading: period "Sud" now means that brew instead of 24 h.
+    if (firstOfBrew && batch.id === state.currentBatch && state.hours === SUD && !batchView()) { renderViewSelect(); return loadReadings(); }
     if (!dev) {
       // New device: the reloaded list already contains this reading in its count.
       const before = state.device;
@@ -1879,8 +1940,8 @@ function setPressed(groupId, attr, value) {
 
 $("range").addEventListener("click", (ev) => {
   const b = ev.target.closest("button"); if (!b) return;
-  state.hours = Number(b.dataset.h); savePref("hours", state.hours);
-  setPressed("range", "h", state.hours); loadReadings();
+  state.hours = b.dataset.h === SUD ? SUD : Number(b.dataset.h); savePref("hours", state.hours);
+  setPressed("range", "h", rangeKey()); loadReadings();
 });
 $("metric").addEventListener("click", (ev) => {
   const b = ev.target.closest("button"); if (!b) return;
@@ -1982,13 +2043,13 @@ $("calApply").addEventListener("click", () => {
 });
 setInterval(() => { renderLastSeen(); renderForward(); renderTitle(); }, 5000);
 setInterval(() => {   // keep the time window sliding
-  if (!state.hours || batchView()) return;
+  if (!windowHours() || batchView()) return;
   if (pruneWindow()) { renderTiles(); renderTable(); }
   renderChart();
 }, 60000);
 
 (async function init() {
-  setPressed("range", "h", state.hours);
+  setPressed("range", "h", rangeKey());
   setPressed("metric", "m", state.metric);
   try {
     await reloadAll();
