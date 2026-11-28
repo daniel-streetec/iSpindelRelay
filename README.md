@@ -33,7 +33,8 @@ Oben vier Kacheln mit dem aktuellen Stand des gewählten Geräts:
 Darunter:
 
 - **Diagramm** für RSSI, Gravity, Temperatur, Winkel und Batterie mit markierten Lücken
-- **Tabelle** der Datensätze. Ein Klick zeigt den Roh-JSON und die Antwort von Grainfather (bzw. warum nicht gesendet
+- **Tabelle** der Datensätze: die neuesten 25, „weitere 100 anzeigen“ lädt nach (bis 1 000, der Rest per CSV). Auf
+  dem Desktop scrollt die Tabelle innerhalb der Karte mit festem Kopf. Ein Klick zeigt den Roh-JSON und die Antwort von Grainfather (bzw. warum nicht gesendet
   wurde). **CSV-Export** (der aktuellen Ansicht) im Kopf der Tabelle.
 - **Grainfather** (aufklappbar, zeigt eingeklappt Weiterleitung, Quelle und Einheit):
   - *Weiterleitung*: Schalter „Automatisch weiterleiten“, Intervall und **Jetzt senden** (letzter Datensatz des

@@ -178,6 +178,11 @@ button.danger[data-armed] { background: var(--critical); color: var(--surface); 
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
 
 .table-wrap { overflow-x: auto; }
+/* Long data table: scrolls inside the card with a fixed header (not on phones, no nested scrolling there). */
+@media (min-width: 601px) {
+  .rows-wrap { max-height: min(75vh, 1000px); overflow-y: auto; }
+  .rows-wrap thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); box-shadow: inset 0 -1px 0 var(--grid); }
+}
 table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
 th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--grid); white-space: nowrap; }
 th { color: var(--text-2); font-weight: 600; font-size: 12px; }
@@ -304,7 +309,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       <span class="hint">Zeit bzw. Zeile anklicken für Rohdaten und Grainfather-Antwort</span>
       <a class="btn push" id="csv" href="/api/readings.csv" title="alle Datensätze der aktuellen Ansicht als CSV">CSV-Export</a>
     </div>
-    <div class="table-wrap">
+    <div class="table-wrap rows-wrap">
       <table>
         <thead><tr>
           <th>Zeit</th><th>Gerät</th><th class="num">RSSI</th><th class="num">Winkel</th>
@@ -315,7 +320,7 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
       </table>
     </div>
     <div class="empty" id="noRows" hidden>Noch keine Daten im Zeitraum.</div>
-    <div class="batch-info" id="rowsNote" hidden style="margin:8px 0 0"></div>
+    <div class="batch-info" id="rowsNote" hidden style="margin:10px 0 0"></div>
   </section>
 
   </div>
@@ -452,7 +457,10 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
 "use strict";
 const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
-const TABLE_LIMIT = 300;
+const TABLE_PAGE = 25;      // rows shown after loading; "weitere anzeigen" adds TABLE_MORE each
+const TABLE_MORE = 100;
+const TABLE_LIMIT = 1000;   // the table never renders more; the rest is in the CSV export
+let tableRows = TABLE_PAGE;
 const READINGS_LIMIT = 20000;   // newest rows the dashboard loads; the CSV export has everything
 
 const METRICS = {
@@ -691,6 +699,7 @@ async function loadReadings() {
   }
   liveBuffer = null;
   state.readings = rows;
+  tableRows = TABLE_PAGE;
   pruneWindow();
   hideBanner();
   $("csv").href = "/api/readings.csv?" + params;
@@ -1069,7 +1078,7 @@ function detailHTML(r) {
     `</div></td></tr>`;
 }
 function renderTable(flashId) {
-  const rows = state.readings.slice(-TABLE_LIMIT).reverse();
+  const rows = state.readings.slice(-tableRows).reverse();
   // Rebuilding the rows must not lose keyboard focus (live readings re-render the table).
   const active = $("rows").contains(document.activeElement) ? document.activeElement : null;
   const focusId = active?.closest("[data-id], [data-detail]")?.dataset;
@@ -1079,9 +1088,12 @@ function renderTable(flashId) {
   if (focusSel) $("rows").querySelector(focusSel)?.focus({ preventScroll: true });
   $("noRows").hidden = rows.length > 0;
   const total = state.readings.length;
-  $("rowsNote").hidden = total <= TABLE_LIMIT;
-  $("rowsNote").innerHTML = total > TABLE_LIMIT
-    ? `neueste ${TABLE_LIMIT} von ${total.toLocaleString("de-DE")}${total >= READINGS_LIMIT ? "+" : ""} angezeigt · vollständig per <a href="${esc($("csv").href)}">CSV</a>` : "";
+  $("rowsNote").hidden = total <= tableRows;
+  const more = Math.min(TABLE_MORE, total - tableRows, TABLE_LIMIT - tableRows);
+  $("rowsNote").innerHTML = total <= tableRows ? "" :
+    `neueste ${rows.length.toLocaleString("de-DE")} von ${total.toLocaleString("de-DE")}${total >= READINGS_LIMIT ? "+" : ""} angezeigt` +
+    (more > 0 ? ` · <button type="button" id="rowsMore">weitere ${more} anzeigen</button>` : "") +
+    ` · alle per <a href="${esc($("csv").href)}">CSV-Export</a>`;
   if (flashId) document.querySelector(`tr.row[data-id="${flashId}"]`)?.classList.add("flash");
 }
 
@@ -1634,6 +1646,12 @@ $("metric").addEventListener("click", (ev) => {
 });
 $("device").addEventListener("change", (ev) => {
   state.device = ev.target.value; savePref("device", state.device); loadReadings();
+});
+$("rowsNote").addEventListener("click", (ev) => {
+  if (ev.target.id !== "rowsMore") return;
+  tableRows = Math.min(TABLE_LIMIT, tableRows + TABLE_MORE);
+  renderTable();
+  $("rowsMore")?.focus();
 });
 $("rows").addEventListener("click", (ev) => {
   const cal = ev.target.closest("button[data-calangle]");
