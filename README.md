@@ -18,21 +18,34 @@ iSpindel ──HTTP POST──▶ iSpindel Relay ──(gedrosselt)──▶ Gra
 
 ## Dashboard
 
-- **RSSI aktuell** mit Einstufung (gut ≥ −67, ok ≥ −75, schwach ≥ −85, darunter kritisch)
-- **Letzter Empfang** und wann der nächste fällig ist bzw. wie lange er überfällig ist. Beides gilt unabhängig vom
-  gewählten Zeitraum (eine verstummte Spindel wird also auch gemeldet, wenn ihr letzter Empfang länger zurückliegt),
-  und ein Datensatz mit fehlenden Feldern überschreibt nicht den zuletzt bekannten RSSI bzw. das Intervall
-- **Empfangsquote**: empfangene vs. laut Intervall erwartete Sendungen
-- **Grainfather**: letzter Sende-Status, Countdown bis zur nächsten erlaubten Sendung, Schalter + Intervall und **Jetzt senden**
-  (letzter Datensatz des gewählten Geräts, sofort und mit aktueller Formel/Einheit, unabhängig von Schalter und
-  Drosselung; zählt als Sendung für die Drosselung. Liegt die letzte Sendung unter 15 min zurück, wird nachgefragt,
-  da Grainfather häufigere Daten verwerfen kann)
+Oben vier Kacheln mit dem aktuellen Stand des gewählten Geräts:
+
+- **Gravity**: letzte (ggf. korrigierte) Gravity, groß in der Einheit, die Grainfather bekommt (SG oder °P), darunter
+  die andere Einheit, Temperatur und Akku (Hinweis „Akku“ unter 3,5 V). In einer archivierten Sud-Ansicht: Werte am Sud-Ende.
+- **Letzter Empfang** und wann der nächste fällig ist bzw. wie lange er überfällig ist, dazu **RSSI aktuell** mit
+  Einstufung (gut ≥ −67, ok ≥ −75, schwach ≥ −85, darunter kritisch). Beides gilt unabhängig vom gewählten Zeitraum
+  (eine verstummte Spindel wird also auch gemeldet, wenn ihr letzter Empfang länger zurückliegt), und ein Datensatz mit
+  fehlenden Feldern überschreibt nicht den zuletzt bekannten RSSI bzw. das Intervall.
+- **Empfangsquote** im Zeitraum: empfangene vs. laut Intervall erwartete Sendungen, Lücken und RSSI Ø (min … max)
+- **Grainfather**: Status der letzten Sendung, wann sie war und wann die nächste frühestens geht; „Einstellungen“
+  öffnet die Karte *Grainfather*.
+
+Darunter:
+
 - **Diagramm** für RSSI, Gravity, Temperatur, Winkel und Batterie mit markierten Lücken
-- **Tabelle** aller Datensätze. Ein Klick zeigt den Roh-JSON und die Antwort von Grainfather (bzw. warum nicht gesendet wurde)
-- **Gravity an Grainfather** (aufklappbar, zeigt eingeklappt Quelle und Einheit): Wert der iSpindel oder eigene Formel,
-  Einheit SG/°Plato, Live-Vorschau am letzten Winkel, optional Kalibrieren aus Referenzmessungen
+- **Tabelle** der Datensätze. Ein Klick zeigt den Roh-JSON und die Antwort von Grainfather (bzw. warum nicht gesendet
+  wurde). **CSV-Export** (der aktuellen Ansicht) im Kopf der Tabelle.
+- **Grainfather** (aufklappbar, zeigt eingeklappt Weiterleitung, Quelle und Einheit):
+  - *Weiterleitung*: Schalter „Automatisch weiterleiten“, Intervall und **Jetzt senden** (letzter Datensatz des
+    gewählten Geräts, sofort und mit aktueller Formel/Einheit, unabhängig von Schalter und Drosselung; zählt als Sendung
+    für die Drosselung. Liegt die letzte Sendung unter 15 min zurück, wird nachgefragt, da Grainfather häufigere Daten
+    verwerfen kann)
+  - *Gravity*: Wert der iSpindel oder eigene Formel, Einheit SG/°Plato, Live-Vorschau am letzten Winkel, optional
+    Kalibrieren aus Referenzmessungen
 - **Sude & Archiv**: laufenden Sud festlegen, Zeiträume einem Sud zuordnen, archivieren, wiederherstellen, löschen
-- CSV-Export (der aktuellen Ansicht)
+
+Auf breiten Bildschirmen (ab 1600 px) stehen Diagramm und Tabelle links, *Grainfather* und *Sude & Archiv* rechts
+daneben. Auf dem Handy liegen die Kacheln zweispaltig, damit das Diagramm schon auf dem ersten Bildschirm beginnt.
 
 Live-Updates laufen per Server-Sent Events, ein Reload ist nicht nötig. Der Server schickt alle 15 s ein `ping`;
 bleibt die Verbindung 40 s stumm (WLAN-Wechsel, Standby), verbindet das Dashboard neu und lädt alles nach. Im
