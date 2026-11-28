@@ -51,7 +51,8 @@ Darunter:
     in 8 min“ bzw. „Letzte Sendung fehlgeschlagen: keine Verbindung“), darunter Schalter „Automatisch weiterleiten“,
     Intervall und **Jetzt senden** (letzter Datensatz des gewählten Geräts, sofort und mit aktueller Formel/Einheit,
     unabhängig von Schalter und Drosselung; zählt als Sendung für die Drosselung. Liegt die letzte Sendung unter 15 min
-    zurück, wird nachgefragt, da Grainfather häufigere Daten verwerfen kann). Ziel-URL, Erfolgsquote im Zeitraum, die
+    zurück, wird nachgefragt, da Grainfather häufigere Daten verwerfen kann; der Zeitpunkt wird dafür beim Klick frisch
+    vom Server geholt, und bis die Einstellungen geladen sind, ist der Knopf gesperrt). Ziel-URL, Erfolgsquote im Zeitraum, die
     letzte Antwort und der Hinweis zum „,SG“ im Namen stehen eingeklappt unter *Details*.
   - *Gravity*: Wert der iSpindel oder eigene Formel und Einheit SG/°Plato; beides gilt sofort (wie Schalter und
     Intervall). Formelfeld, Syntax-Hilfe und Live-Vorschau am letzten Winkel erscheinen nur bei „eigene Formel“; nur die

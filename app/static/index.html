@@ -454,7 +454,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
         <label>max. alle <input type="number" id="gfInt" min="0" max="86400" step="1" aria-describedby="gfIntText gfIntErr"> s</label>
         <span id="gfIntText"></span>
         <span class="field-err" id="gfIntErr" hidden></span>
-        <button type="button" id="gfNow" title="letzten Datensatz des gewählten Geräts sofort senden, mit aktueller Formel und Einheit">Jetzt senden</button>
+        <button type="button" id="gfNow" title="letzten Datensatz des gewählten Geräts sofort senden, mit aktueller Formel und Einheit" disabled>Jetzt senden</button>
       </div>
       <div class="formula-info" id="gfInfo" role="status" hidden></div>
       <details class="more" id="gfMore" hidden>
@@ -642,7 +642,7 @@ const state = {
   batches: [],
   currentBatch: null,
   readings: [],
-  config: {},
+  config: {},   // only meaningful once configLoaded (an empty object is not "no Grainfather URL")
   open: new Set(),
 };
 
@@ -711,6 +711,8 @@ function fwdBadge(r, short = false) {
     default:         return '<span class="muted">deaktiviert</span>';
   }
 }
+
+let configLoaded = false;   // /api/config answered at least once
 
 // ---------- data ----------
 // Every request gets a timeout: a hanging server (or a browser out of connections) must end in a
@@ -1014,6 +1016,14 @@ const LOW_BATTERY = 3.5;   // V; the iSpindel's LiPo/Li-ion cell is nearly empty
 
 function renderForward() {
   const c = state.config;
+  $("gfNow").disabled = !configLoaded || sending;
+  if (!configLoaded) {   // slow or unreachable server: neither "not set up" nor controls that act on unknown state
+    $("gfCtl").hidden = $("gfOff").hidden = $("gfMore").hidden = true;
+    $("gfStatus").textContent = "lädt…";
+    $("tFwd").textContent = "–";
+    $("tFwdSub").textContent = "lädt…";
+    return;
+  }
   $("gfCtl").hidden = !c.forwarding;
   $("gfOff").hidden = !!c.forwarding;
   $("gfMore").hidden = !c.forwarding;
@@ -1064,11 +1074,24 @@ function renderForward() {
 
 // Grainfather may reject data that arrives more often than every 15 min, so ask once in that case.
 const GF_MIN_GAP = 900;
+// The question is based on the server's current state, fetched on the first click: a page that has not (re)loaded
+// its config yet, or missed a send from another tab, must not skip it.
+let sending = false;
 async function sendNow(btn) {
-  const c = state.config, since = c.last_forward_at ? Date.now() / 1000 - c.last_forward_at : Infinity;
-  if (since < GF_MIN_GAP && !confirmed(btn, `letzte Sendung vor ${fmtDuration(since)} – trotzdem?`)) return;
+  if (!configLoaded || sending) return;
+  sending = true;
   btn.disabled = true;
   try {
+    if (!btn.dataset.armed) {
+      try {
+        Object.assign(state.config, await getJSON("/api/config"));
+      } catch (err) {
+        setFlash("gfInfo", statusBadge("bad", "var(--critical)", `Nicht gesendet: Status nicht abrufbar (${errorText(err)})`, true), renderForward);
+        return;
+      }
+    }
+    const c = state.config, since = c.last_forward_at ? Date.now() / 1000 - c.last_forward_at : Infinity;
+    if (since < GF_MIN_GAP && !confirmed(btn, `letzte Sendung vor ${fmtDuration(since)} – trotzdem?`)) return;
     const row = await postJSON("/api/forward/now", { device: state.device || null });
     const i = state.readings.findIndex((r) => r.id === row.id);
     if (i >= 0) state.readings[i] = row;
@@ -1076,9 +1099,9 @@ async function sendNow(btn) {
     renderTiles(); renderTable(row.id);
   } catch (err) {
     setFlash("gfInfo", statusBadge("bad", "var(--critical)", `Senden fehlgeschlagen: ${err.message}`, true), renderForward);
-    renderForward();
   } finally {
-    btn.disabled = false;
+    sending = false;
+    renderForward();   // enables the button again
   }
 }
 
@@ -1856,6 +1879,7 @@ function setLive(mode, text) {   // mode: "on" | "warn" | "off"
 // Everything except the calibration points; also used to catch up after an SSE reconnect.
 async function reloadAll() {
   state.config = await getJSON("/api/config");
+  configLoaded = true;
   await loadBatches();
   await loadDevices();
   if (!await loadReadings()) throw new Error("Datensätze nicht geladen");
@@ -2037,10 +2061,10 @@ $("gfInt").addEventListener("change", (ev) => {
   else fieldError("gfInt", "ganze Sekunden von 0 bis 86 400 eingeben", false);   // change also fires on blur: don't trap focus
 });
 $("gravFormula").addEventListener("input", () => { gravityDirty = true; updateGravityInfo(); });
-$("gravUnit").addEventListener("change", (ev) => saveSettings({ grainfather_unit: ev.target.value }, "gravInfo"));
+$("gravUnit").addEventListener("change", (ev) => configLoaded && saveSettings({ grainfather_unit: ev.target.value }, "gravInfo"));
 $("gravForm").addEventListener("submit", (ev) => { ev.preventDefault(); saveGravity(); });
 $("gravMode").addEventListener("click", (ev) => {
-  const b = ev.target.closest("button"); if (!b || b.dataset.mode === gravMode) return;
+  const b = ev.target.closest("button"); if (!b || !configLoaded || b.dataset.mode === gravMode) return;
   if (b.dataset.mode === "device") {
     pendingFormula = false;
     return saveSettings({ gravity_mode: "device" }, "gravInfo");
