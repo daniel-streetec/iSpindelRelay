@@ -32,7 +32,9 @@ CREATE TABLE IF NOT EXISTS readings (
     fwd_response  TEXT,
     fwd_at        REAL,
     fwd_payload   TEXT,               -- body sent (or to be sent) to Grainfather
-    batch_id      INTEGER             -- brew (Sud) this reading belongs to, NULL = none
+    batch_id      INTEGER,            -- brew (Sud) this reading belongs to, NULL = none
+    flag          TEXT,               -- NULL | ignored (left out of all calculations) | corrected
+    gravity_corrected REAL            -- SG entered by the user for flag = corrected (the original stays stored)
 );
 CREATE INDEX IF NOT EXISTS idx_readings_received_at ON readings (received_at);
 CREATE INDEX IF NOT EXISTS idx_readings_device ON readings (device_name, received_at);
@@ -59,8 +61,14 @@ READING_FIELDS = (
 LATEST_FIELDS = ("rssi", "interval", "angle", "gravity", "gravity_corr", "temperature", "battery")
 
 # Columns added after the first release: name -> type, added to existing databases on start.
-MIGRATIONS = {"gravity_corr": "REAL", "fwd_payload": "TEXT", "batch_id": "INTEGER"}
+MIGRATIONS = {"gravity_corr": "REAL", "fwd_payload": "TEXT", "batch_id": "INTEGER", "flag": "TEXT",
+              "gravity_corrected": "REAL"}
 BATCH_MIGRATIONS = {"og_mode": "TEXT", "og_manual": "REAL"}
+
+# Gravity a reading counts with: the manual correction, else the relay's value, else the iSpindel's.
+# Readings flagged "ignored" are left out of every calculation.
+GRAVITY_SQL = "CASE WHEN flag = 'corrected' THEN gravity_corrected ELSE COALESCE(gravity_corr, gravity) END"
+NOT_IGNORED = "flag IS NOT 'ignored'"
 
 # Automatic original gravity: median of the first OG_WINDOW seconds of a brew. Later values are left out, because
 # CO2 bubbles and krausen at the start of the fermentation lift the iSpindel and fake a higher gravity.
@@ -228,6 +236,27 @@ class Database:
         with self._lock, self._conn:
             return self._conn.execute("DELETE FROM readings WHERE id = ?", (reading_id,)).rowcount
 
+    def delete_reading_ids(self, ids: list[int]) -> int:
+        with self._lock, self._conn:
+            return sum(self._conn.execute("DELETE FROM readings WHERE id = ?", (i,)).rowcount for i in ids)
+
+    def set_flags(self, items: list[tuple[int, str | None, float | None]]) -> int:
+        """(id, flag, corrected SG) per reading; flag None removes the mark (and the correction)."""
+        with self._lock, self._conn:
+            return sum(self._conn.execute("UPDATE readings SET flag = ?, gravity_corrected = ? WHERE id = ?",
+                                          (flag, sg if flag == "corrected" else None, i)).rowcount
+                       for i, flag, sg in items)
+
+    def gravity_series(self, *, since: float | None = None, until: float | None = None, device: str | None = None,
+                       view: View = VIEW_ACTIVE) -> list[dict]:
+        """Counted gravity (see GRAVITY_SQL) of the selection, oldest first, without ignored readings."""
+        where, params = self._where(since, until, device, view)
+        where = f"{where} AND {NOT_IGNORED}" if where else f"WHERE {NOT_IGNORED}"
+        sql = (f"SELECT * FROM (SELECT id, received_at, {GRAVITY_SQL} AS gravity, temperature, temp_units "
+               f"FROM readings {where}) WHERE gravity IS NOT NULL ORDER BY received_at")
+        with self._lock:
+            return [dict(r) for r in self._conn.execute(sql, params).fetchall()]
+
     def delete_readings(self, *, since: float | None = None, until: float | None = None,
                         device: str | None = None, view: View = VIEW_ACTIVE) -> int:
         where, params = self._where(since, until, device, view)
@@ -253,8 +282,8 @@ class Database:
         og = og_manual in mode 'manual', else og_auto; sg = newest value smoothed by a rolling median against
         noise spikes (None with fewer values than its window); abv = estimated alcohol (% vol) from og and sg."""
         rows = [(ts, temp_correct(g, t, u)) for ts, g, t, u in self._conn.execute(
-            "SELECT received_at, COALESCE(gravity_corr, gravity), temperature, temp_units FROM readings "
-            "WHERE batch_id = ? AND COALESCE(gravity_corr, gravity) IS NOT NULL ORDER BY received_at",
+            f"SELECT * FROM (SELECT received_at, {GRAVITY_SQL} AS g, temperature, temp_units FROM readings "
+            f"WHERE batch_id = ? AND {NOT_IGNORED}) WHERE g IS NOT NULL ORDER BY received_at",
             (batch_id,)).fetchall()]
         og_auto = preliminary = None
         if rows:

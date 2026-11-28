@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 
 from app.config import Settings
 from app.forwarder import mask_url
-from app.gravity import (abv, compile_formula, fit_polynomial, format_polynomial, plato_to_sg,
+from app.gravity import (abv, compile_formula, fit_polynomial, format_polynomial, hampel, plato_to_sg,
                          rolling_median, sg_to_plato, temp_correct)
 from app.main import create_app, extract_fields
 
@@ -592,3 +592,68 @@ def test_blank_brew_names_are_rejected(client):
     # A blank new name must not fall through to "remove the assignment".
     assert client.post("/api/selection/assign", json={"new_batch_name": "  "}).status_code == 422
     assert client.get("/api/readings", params={"hours": 0}).json()[0]["batch_id"] == batch_id
+
+
+def noisy(n, base=1.050, seed=1):
+    import random
+    rnd = random.Random(seed)
+    return [base - i * 0.0002 + rnd.gauss(0, 0.0003) for i in range(n)]
+
+
+def test_hampel_finds_a_spike_but_not_noise():
+    values = noisy(60)
+    assert hampel(values) == []
+    values[20] += 0.010
+    found = hampel(values)
+    assert [i for i, _ in found] == [20]
+    assert found[0][1] == pytest.approx(1.050 - 20 * 0.0002, abs=0.001)
+    assert hampel([1.050] * 10) == []                                         # flat: MAD 0, minimum threshold
+
+
+def brew_with_spike(client, spike_at=3):
+    """A current brew with 30 noisy readings (15 min apart) and one spike; returns (ids, batch_id)."""
+    batch_id = client.post("/api/batches", json={"name": "IPA", "current": True}).json()["batch_id"]
+    values = noisy(30)
+    values[spike_at] += 0.012
+    return [post_at(client, 1000 + i * 900, gravity=g, temperature=20.0) for i, g in enumerate(values)], batch_id
+
+
+def test_outlier_endpoint_and_flags(client):
+    rids, batch_id = brew_with_spike(client)
+    og_with_spike = client.get("/api/batches").json()["batches"][0]["og"]
+    found = client.post("/api/outliers", json={"view": str(batch_id)}).json()
+    assert found["checked"] == 30 and [c["id"] for c in found["candidates"]] == [rids[3]]
+    cand = found["candidates"][0]
+    assert cand["deviation"] == pytest.approx(0.012, abs=0.002)
+    assert cand["expected"] == pytest.approx(cand["value"] - cand["deviation"])
+
+    # ignored: left out of OG and detection, the original value stays stored
+    resp = client.post("/api/readings/flags", json={"items": [{"id": rids[3], "flag": "ignored"}]}).json()
+    assert resp["changed"] == 1
+    og = resp["batches"][0]["og"]
+    assert og < og_with_spike
+    assert client.post("/api/outliers", json={"view": str(batch_id)}).json() == {"checked": 29, "candidates": []}
+    row = next(r for r in client.get("/api/readings", params={"hours": 0}).json() if r["id"] == rids[3])
+    assert row["flag"] == "ignored" and row["gravity_corr"] == pytest.approx(1.050 - 3 * 0.0002 + 0.012, abs=0.002)
+
+    # corrected: the corrected value counts
+    item = {"id": rids[3], "flag": "corrected", "gravity": 1.0485}
+    assert client.post("/api/readings/flags", json={"items": [{**item, "gravity": 1.5}]}).status_code == 422
+    assert client.post("/api/readings/flags", json={"items": [{"id": rids[3], "flag": "corrected"}]}).status_code == 422
+    batch = client.post("/api/readings/flags", json={"items": [item]}).json()["batches"][0]
+    assert batch["og"] != og_with_spike
+    row = next(r for r in client.get("/api/readings", params={"hours": 0}).json() if r["id"] == rids[3])
+    assert row["flag"] == "corrected" and row["gravity_corrected"] == pytest.approx(1.0485)
+    csv_text = client.get("/api/readings.csv").text
+    assert "flag;gravity_corrected" in csv_text.splitlines()[0] and "corrected;1.0485" in csv_text
+
+    # unflag: back to the original value
+    batch = client.post("/api/readings/flags", json={"items": [{"id": rids[3], "flag": None}]}).json()["batches"][0]
+    assert batch["og"] == pytest.approx(og_with_spike)
+    assert client.post("/api/readings/flags", json={"items": [{"id": 99999, "flag": None}]}).status_code == 404
+
+
+def test_delete_readings_by_id(client):
+    rids, _ = brew_with_spike(client)
+    assert client.post("/api/readings/delete", json={"ids": [rids[3], rids[4], 99999]}).json()["deleted"] == 2
+    assert client.get("/api/batches").json()["batches"][0]["count"] == 28

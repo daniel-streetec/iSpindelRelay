@@ -162,9 +162,23 @@ Browser.
 beim aktuellen Wert der Kachel) in voller Farbe gezeichnet, die Rohdaten bleiben als dünne, blasse Linie darunter
 sichtbar. Der Tooltip zeigt den Rohwert und daneben gedämpft den geglätteten. Aus = nur Rohdaten.
 
+**Ausreißer finden** (rechts über dem Diagramm) prüft Gravity im gezeigten Bereich (Gerät, Ansicht, Zeitraum bzw.
+Zoom) mit einem Hampel-Filter: Ein Wert ist auffällig, wenn er temperaturkorrigiert weiter als 3 MAD (mindestens
+0,0015 SG) vom Median der 7 umliegenden Messwerte abweicht. Die Kandidaten sind im Diagramm rot umkreist und unter
+dem Diagramm aufgelistet (Zeit, Wert, erwarteter Wert, Abweichung; Klick auf die Zeit zoomt hin). Je Kandidat oder
+für alle: *ignorieren*, *korrigieren* (vorbelegt mit dem erwarteten Wert) oder *löschen*. Das Panel lässt sich
+schließen.
+
+**Markierungen** statt Löschen: Ein *ignorierter* Messpunkt bleibt gespeichert, zählt aber nicht für Linie,
+Glättung, SW, Alkohol, Vergärungsgrad und Trend (die Empfangsquote zählt ihn weiter); im Diagramm ist er ein hohler,
+blasser Punkt. Ein *korrigierter* zählt überall mit dem eingegebenen Wert, der gemessene bleibt gespeichert und steht
+in der Detailzeile. Beides geht auch einzeln in der Detailzeile der Tabelle, dort auch *Markierung entfernen*. Was
+schon an Grainfather gesendet wurde, ändert sich dadurch nicht.
+
 **Tabelle**: die neuesten 25 Datensätze, „weitere 100 anzeigen“ lädt nach (bis 1 000, alles per **CSV-Export**).
-Ein Klick auf eine Zeile zeigt Roh-JSON, gesendeten Body und Antwort von Grainfather, dazu **Messpunkt löschen**
-(zweiter Klick bestätigt). Übersprungene Sendungen erscheinen als „–“ (Grund im Tooltip). Gelöschte Messpunkte
+Ein Klick auf eine Zeile zeigt Roh-JSON, gesendeten Body und Antwort von Grainfather, dazu *ignorieren*,
+*korrigieren*, *Markierung entfernen* und **Messpunkt löschen** (zweiter Klick bestätigt). Markierte Zeilen tragen
+„ignoriert“ bzw. „korrigiert“; der CSV-Export enthält `flag` und `gravity_corrected`. Übersprungene Sendungen erscheinen als „–“ (Grund im Tooltip). Gelöschte Messpunkte
 fehlen sofort in Diagramm, Tabelle, Kacheln und Sud-Werten (auch SW), in allen offenen Dashboards; bereits an
 Grainfather gesendete Werte bleiben dort erhalten.
 
@@ -225,6 +239,9 @@ Hinweise für automatisierte Tests (Testserver, Fake-Device, UI-Prüfung) stehen
 | `GET` | `/api/readings?hours=24&device=<name>&view=active&limit=20000` | Datensätze, älteste zuerst (`hours=0` = alle, `device=__none__` = ohne Gerätenamen, ohne `device` = alle Geräte; `view` = `active`, `all` oder Sud-ID) |
 | `GET` | `/api/readings.csv` | CSV-Export (gleiche Parameter, ohne Limit) |
 | `DELETE` | `/api/readings/{id}` | einen Datensatz löschen (404, wenn es ihn nicht gibt) |
+| `POST` | `/api/readings/delete` | Datensätze per ID löschen (`{"ids": [...]}`) |
+| `POST` | `/api/readings/flags` | markieren: `{"items": [{"id", "flag": "ignored"\|"corrected"\|null, "gravity", "unit": "SG"\|"P"}]}` (`null` entfernt die Markierung) |
+| `POST` | `/api/outliers` | Ausreißer-Kandidaten einer Auswahl (`{since, until, device, view}`): `id`, `received_at`, `value`, `expected`, `deviation` |
 | `GET` | `/api/devices` | bekannte Geräte mit neuesten Werten |
 | `GET` | `/api/config` | Konfiguration und Weiterleitungsstatus |
 | `PUT` | `/api/settings` | `forward_enabled`, `forward_min_interval`, `gravity_mode`, `gravity_formula`, `grainfather_unit`, `display_unit` (Dashboard: `SG`/`P`) (alle optional) |

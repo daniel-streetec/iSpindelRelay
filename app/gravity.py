@@ -125,6 +125,29 @@ def rolling_median(values: list[float], window: int = SMOOTH_WINDOW) -> list[flo
     return [median(values[i - window + 1:i + 1]) for i in range(window - 1, len(values))]
 
 
+# Outlier detection (Hampel filter): a value is an outlier if it is further than HAMPEL_K scaled MADs from the
+# median of its centered window, and at least HAMPEL_MIN_SG (so a very flat series doesn't flag sensor noise).
+HAMPEL_WINDOW = 7
+HAMPEL_K = 3.0
+HAMPEL_MIN_SG = 0.0015
+
+
+def hampel(values: list[float], window: int = HAMPEL_WINDOW, k: float = HAMPEL_K,
+           min_threshold: float = HAMPEL_MIN_SG) -> list[tuple[int, float]]:
+    """Indexes of outliers with the median of their window (the expected value). Windows shrink at the ends."""
+    half = window // 2
+    found = []
+    for i, x in enumerate(values):
+        neighbours = values[max(0, i - half):i + half + 1]
+        if len(neighbours) < 3:
+            continue
+        med = median(neighbours)
+        mad = median(abs(v - med) for v in neighbours)
+        if abs(x - med) > max(k * 1.4826 * mad, min_threshold):
+            found.append((i, med))
+    return found
+
+
 def abv(og: float, sg: float) -> float:
     """Alcohol in % vol from original and current SG (more accurate than 131.25 * ΔSG at high gravity)."""
     return max(0.0, 76.08 * (og - sg) / (1.775 - og) * sg / 0.794)

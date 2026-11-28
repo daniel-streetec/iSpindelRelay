@@ -20,7 +20,7 @@ from .config import Settings
 from .db import READING_FIELDS, VIEW_ACTIVE, VIEW_ALL, Database, View
 from .forwarder import Forwarder, mask_url
 from .gravity import (MAX_CALIBRATION_POINTS, MAX_FORMULA_CHARS, GravityPolicy, compile_formula,
-                      fit_polynomial, format_polynomial, plato_to_sg, sg_to_plato)
+                      fit_polynomial, format_polynomial, hampel, plato_to_sg, sg_to_plato, temp_correct)
 
 log = logging.getLogger("ispindel")
 
@@ -211,6 +211,32 @@ class BatchUpdate(BaseModel):
         return None if self.og is None else check_gravity(self.og, self.og_unit, "Stammwürze")
 
 
+class FlagItem(BaseModel):
+    id: int
+    flag: Literal["ignored", "corrected"] | None = None   # None removes the mark
+    gravity: float | None = None                        # corrected value in unit (flag = corrected)
+    unit: Literal["SG", "P"] = "SG"
+
+    @model_validator(mode="after")
+    def plausible_gravity(self) -> "FlagItem":
+        if self.flag == "corrected":
+            if self.gravity is None:
+                raise ValueError("Korrekturwert fehlt")
+            check_gravity(self.gravity, self.unit, "Korrekturwert")
+        return self
+
+    def sg(self) -> float | None:
+        return check_gravity(self.gravity, self.unit, "Korrekturwert") if self.flag == "corrected" else None
+
+
+class FlagRequest(BaseModel):
+    items: list[FlagItem] = Field(min_length=1, max_length=1000)
+
+
+class IdsRequest(BaseModel):
+    ids: list[int] = Field(min_length=1, max_length=1000)
+
+
 class ForwardNow(BaseModel):
     device: str | None = None
 
@@ -397,7 +423,7 @@ def create_app(settings: Settings | None = None,
                                view: str = VIEW_ACTIVE) -> Response:
         since = time.time() - hours * 3600 if hours else None
         rows = db.readings(since=since, device=device, view=parse_view(view), limit=1_000_000)
-        columns = ["id", "received_at", "remote_addr", "batch_id", *READING_FIELDS,
+        columns = ["id", "received_at", "remote_addr", "batch_id", *READING_FIELDS, "flag", "gravity_corrected",
                    "fwd_status", "fwd_http", "fwd_ms", "fwd_response", "fwd_payload", "raw"]
         buffer = io.StringIO()
         writer = csv.writer(buffer, delimiter=";")
@@ -414,6 +440,35 @@ def create_app(settings: Settings | None = None,
             raise HTTPException(404, "Datensatz nicht gefunden")
         log.info("Deleted reading #%d", reading_id)
         return {"deleted": 1, **data_changed()}
+
+    @app.post("/api/readings/delete")
+    async def delete_reading_ids(req: IdsRequest) -> dict:
+        deleted = db.delete_reading_ids(req.ids)
+        log.info("Deleted %d readings by id", deleted)
+        return {"deleted": deleted, **data_changed()}
+
+    # Flags keep the original values: "ignored" leaves a reading out of all calculations, "corrected" replaces its
+    # gravity in display and calculations. What was already forwarded to Grainfather is not touched.
+    @app.post("/api/readings/flags")
+    async def flag_readings(req: FlagRequest) -> dict:
+        changed = db.set_flags([(item.id, item.flag, item.sg()) for item in req.items])
+        if not changed:
+            raise HTTPException(404, "Datensatz nicht gefunden")
+        log.info("Flagged %d readings (%s)", changed, ", ".join(sorted({str(i.flag) for i in req.items})))
+        return {"changed": changed, **data_changed()}
+
+    # Outlier candidates (Hampel filter) in the temperature-corrected gravity of a selection. value/expected are in
+    # the stored scale (what the chart shows and a correction replaces); deviation = value - expected (SG).
+    @app.post("/api/outliers")
+    async def find_outliers(sel: Selection) -> dict:
+        rows = db.gravity_series(**selection_args(sel))
+        corrected = [temp_correct(r["gravity"], r["temperature"], r["temp_units"]) for r in rows]
+        candidates = []
+        for i, expected_corr in hampel(corrected):
+            r, deviation = rows[i], corrected[i] - expected_corr
+            candidates.append({"id": r["id"], "received_at": r["received_at"], "value": r["gravity"],
+                               "expected": r["gravity"] - deviation, "deviation": deviation})
+        return {"checked": len(rows), "candidates": candidates}
 
     def selection_args(sel: Selection) -> dict:
         return {"since": sel.since, "until": sel.until, "device": sel.device or None, "view": parse_view(sel.view)}

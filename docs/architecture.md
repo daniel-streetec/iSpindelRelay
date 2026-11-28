@@ -52,6 +52,11 @@ Broker ──SSE /api/events──▶ Dashboard (patcht seinen Zustand, lädt be
   (5 Werte) geglättete Wert, `abv` daraus (`gravity.abv()`). Nur Anzeige, die Weiterleitung bleibt unkorrigiert.
   Änderungen an Suden/Auswahl und gelöschte Datensätze (`DELETE /api/readings/{id}`, `/api/selection/delete`) senden
   `reload` mit der neuen Sud-Liste; alle Dashboards laden dann Datensätze und Sud-Werte neu.
+- **Markierungen**: `flag = ignored` nimmt einen Datensatz aus allen Berechnungen (`NOT_IGNORED`), bei
+  `corrected` zählt `gravity_corrected` statt des gemessenen Werts (`GRAVITY_SQL`). Die Originalwerte bleiben
+  stehen, die Weiterleitung ist nicht betroffen. Im Dashboard legt `applyFlag()` den korrigierten Wert beim Laden in
+  `gravity_corr` (gemessen: `gravity_orig`). `/api/outliers` sucht mit `gravity.hampel()` (Fenster 7, 3 MAD,
+  mindestens 0,0015 SG) in der temperaturkorrigierten Gravity; Markieren und Löschen senden `reload`.
 - **Retention**: nach jedem Ingest werden Readings ohne Sud gelöscht, die älter als `RETENTION_DAYS` sind.
 
 ## Datenbank
@@ -61,7 +66,8 @@ readings   id, received_at, remote_addr, path, raw,
            device_name, device_id, angle, temperature, temp_units, battery,
            gravity (iSpindel), gravity_corr (verwendet), interval, rssi,
            fwd_status (pending|ok|error|skipped|disabled), fwd_http, fwd_ms, fwd_response, fwd_at, fwd_payload,
-           batch_id → batches.id (NULL = ohne Sud)
+           batch_id → batches.id (NULL = ohne Sud),
+           flag (NULL|ignored|corrected), gravity_corrected (SG, bei flag = corrected)
 batches    id, name, created_at, archived, og_mode (NULL|auto|manual), og_manual (SG)
 settings   key, value   (forward_enabled, forward_min_interval, gravity_mode, gravity_formula,
                          grainfather_unit, display_unit, calibration_points (JSON), current_batch_id)
@@ -91,6 +97,7 @@ Das Script ist in markierte Abschnitte (`// ---------- … ----------`) geteilt:
 | devices, brews and readings | Geräte, Sude, Ansicht/Zeitraum, `loadReadings()` (nur die neueste Anfrage gewinnt), Lückenerkennung |
 | status tiles | die vier Kacheln, Gärtrend, SW/sVG/Alkohol, Anzeige-Einheit SG/°P |
 | Grainfather forwarding | Statuszeile, Schalter, Intervall, „Jetzt senden“ |
+| outlier finder | „Ausreißer finden“: Kandidaten-Panel, Ringe im Diagramm, ignorieren/korrigieren/löschen |
 | chart | Kurven-Umschalter, SVG-Diagramm mit bis zu zwei y-Achsen (eine je Einheit), Glättung (`smoothed()`, Median über 5 wie `rolling_median`), Lücken, Tooltip, Zoom, „Ausschnitt löschen“ |
 | data table | Tabellenzeilen, Detailzeilen |
 | gravity correction / calibration | Quelle, Einheit, Formel mit Vorschau, Kalibrierpunkte |

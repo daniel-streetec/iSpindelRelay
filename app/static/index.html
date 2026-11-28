@@ -314,7 +314,22 @@ details.tools[open] > summary { margin-bottom: var(--sp-3); }
 .tooltip .t { color: var(--text-3); margin-bottom: 3px; }
 .tooltip .lead { font-size: var(--fs-base); margin-bottom: 4px; }
 .tooltip .sw { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; vertical-align: 1px; }
-.legend { display: flex; flex-wrap: wrap; gap: 6px var(--sp-4); color: var(--text-2); font-size: var(--fs-xs); margin-top: var(--sp-2); }
+/* Outlier finder: a small panel below the chart, only after "Ausreißer finden". */
+.outliers { margin-top: var(--sp-3); padding-top: var(--sp-3); border-top: 1px solid var(--grid); font-size: var(--fs-sm); }
+.outliers-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--sp-3); margin-bottom: var(--sp-2); }
+.outliers-head .push { margin-left: auto; }
+.outliers td .actions, .flag-box .actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.outliers td input, .flag-box input { width: 100px; }
+.flag-mark { font-size: var(--fs-xs); color: var(--warning-ink); margin-left: 4px; }
+tr.row.ignored .c-corr { text-decoration: line-through; color: var(--text-3); }
+/* Phones: the candidate's actions go below its values instead of off to the right. */
+@media (max-width: 600px) {
+  .outliers table, .outliers thead, .outliers tbody { display: block; }
+  .outliers tr { display: grid; grid-template-columns: 1.6fr repeat(3, 1fr); border-bottom: 1px solid var(--grid); }
+  .outliers th, .outliers td { border: 0; padding: 6px 4px; }
+  .outliers th:last-child, .outliers td:last-child { grid-column: 1 / -1; }
+}
+.legend { flex-wrap: wrap; gap: 6px var(--sp-4); color: var(--text-2); font-size: var(--fs-xs); margin-top: var(--sp-2); }
 .legend span { display: inline-flex; align-items: center; gap: 6px; }
 .legend i { display: inline-block; width: 12px; height: 12px; border-radius: 3px; }
 
@@ -525,6 +540,7 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
       <span class="hint zoom-note" id="chartZoom" hidden><span id="chartZoomText"></span> <button type="button" class="link" id="chartZoomReset"></button>
         <button type="button" class="link danger" id="chartZoomDel" title="alle Messpunkte im gezoomten Bereich (Gerät und Ansicht wie gezeigt) endgültig löschen" hidden></button></span>
       <span id="chartMsg" role="status" hidden></span>
+      <button type="button" class="link push" id="outFind" title="auffällige Einzelwerte in Gravity im gezeigten Bereich suchen">Ausreißer finden</button>
     </div>
     <div class="chart-wrap" id="chartWrap">
       <svg id="chart" role="img" aria-labelledby="chartTitle" aria-describedby="chartDesc"></svg>
@@ -533,6 +549,15 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
       <div class="zoom-sel" id="zoomSel" hidden></div>
     </div>
     <div class="legend" id="legend"></div>
+    <div class="outliers" id="outliers" hidden>
+      <div class="outliers-head"><b id="outTitle">Ausreißer</b><span class="muted" id="outScope"></span>
+        <button type="button" class="link push" id="outClose">schließen</button></div>
+      <div id="outBody"></div>
+      <div class="batch-info msg" id="outMsg" role="status" hidden style="margin:8px 0 0"></div>
+      <p class="hint" style="margin:8px 0 0">Hampel-Filter: Abweichung vom Median der 7 umliegenden Messwerte
+        (temperaturkorrigiert) über 3 MAD, mindestens 0,0015 SG. Ignorieren und Korrigieren behalten den Originalwert;
+        was schon an Grainfather gesendet wurde, bleibt dort unverändert.</p>
+    </div>
   </section>
 
   <section class="card monitor" id="secData">
@@ -1064,6 +1089,7 @@ async function loadReadings() {
     return false;
   }
   if (seq !== loadSeq) return false;
+  rows.forEach(applyFlag);
   const byId = new Map(rows.map((r, i) => [r.id, i]));
   for (const r of liveBuffer) {
     if (byId.has(r.id)) rows[byId.get(r.id)] = r;
@@ -1187,7 +1213,11 @@ function renderMeasure() {
     return r && { value: r[f], at: r.received_at, unit: r.temp_units };
   };
   $("tGravLabel").textContent = historic() ? "Gravity am Sud-Ende" : "Gravity";
-  const g = pick("gravity_corr") ?? pick("gravity"), t = pick("temperature"), b = pick("battery");
+  let g = pick("gravity_corr") ?? pick("gravity");
+  const t = pick("temperature"), b = pick("battery");
+  // Loaded rows know the flags: use their newest counted value if the device's newest value is among them.
+  const counted = state.readings.findLast((r) => gravOf(r) != null && !ignored(r));
+  if (counted && (!g || state.readings.some((r) => r.received_at === g.at))) g = { value: gravOf(counted), at: counted.received_at };
   // Large in the display unit, the other unit below.
   $("tGrav").innerHTML = !g ? "–" : fmtGrav(g.value) + (gravUnit().p ? " <small>°P</small>" : "");
   const parts = [];
@@ -1200,9 +1230,20 @@ function renderMeasure() {
 }
 
 const gravOf = (r) => r.gravity_corr ?? r.gravity;
+// Flags: "ignored" readings are left out of lines, smoothing and calculations (not of the reception statistics);
+// "corrected" ones count with the value entered by the user. applyFlag() puts that value into gravity_corr once
+// per loaded row and keeps the measured one in gravity_orig, so everything else just reads gravity_corr.
+const ignored = (r) => r.flag === "ignored";
+function applyFlag(r) {
+  if (r.flag === "corrected" && r.gravity_corrected != null && !("gravity_orig" in r)) {
+    r.gravity_orig = r.gravity_corr;
+    r.gravity_corr = r.gravity_corrected;
+  }
+  return r;
+}
 // Is the fermentation still going? Change in 24 h or "stable for", based on the loaded readings (time window).
 function gravityTrend() {
-  const pts = state.readings.filter((r) => gravOf(r) != null);
+  const pts = state.readings.filter((r) => gravOf(r) != null && !ignored(r));
   const parts = [];
   if (pts.length >= 5) {
     const end = pts[pts.length - 1].received_at, now = median(pts.slice(-5).map(gravOf));   // median: robust to noise
@@ -1455,7 +1496,8 @@ function renderMetricButtons() {
 function renderChart() {
   const el = $("chart");
   el.replaceChildren();
-  const series = state.metrics.map((k) => ({ k, color: METRICS[k].color, points: state.readings.filter((r) => r[k] != null) }));
+  const series = state.metrics.map((k) => ({ k, color: METRICS[k].color, points: state.readings.filter((r) => r[k] != null && !ignored(r)),
+    ignored: state.readings.filter((r) => r[k] != null && ignored(r)) }));
   const points = state.readings.filter((r) => series.some((s) => r[s.k] != null));   // time range and hover
   $("chartTitle").textContent = series.map((s) => metricTitle(s.k, s.points[s.points.length - 1])).join(" · ");
   const W = el.clientWidth, H = el.clientHeight;
@@ -1644,6 +1686,18 @@ function renderChart() {
   const cross = svg("line", { y1: m.t, y2: m.t + ih, stroke: "var(--text-3)", "stroke-width": 1, "stroke-dasharray": "3 3", visibility: "hidden" }, el);
   for (const s of series) s.focus = svg("circle", { r: 5, fill: s.color, stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" }, el);
   svg("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent", id: "hit" }, el);
+  // Ignored readings: hollow, faded markers outside the line. Outlier candidates: a ring on the Gravity curve.
+  for (const s of series) {
+    for (const p of s.ignored) svg("circle", { cx: x(p.received_at), cy: s.y(raw(s, p)), r: 3.5, fill: "var(--surface)", stroke: s.color, "stroke-width": 1.5, "stroke-opacity": .6 }, g);
+  }
+  const gs = series.find((s) => s.k === "gravity_corr");
+  if (outliers && gs) {
+    const byId = new Map(gs.points.map((p) => [p.id, p]));
+    for (const c of outliers.candidates) {
+      const p = byId.get(c.id);
+      if (p) svg("circle", { cx: x(p.received_at), cy: gs.y(raw(gs, p)), r: 7, fill: "none", stroke: "var(--critical)", "stroke-width": 2 }, g);
+    }
+  }
   chartGeom = { points, series, x, cross, m, iw, ih, gaps, t0, t1 };
 
   const legend = [];
@@ -1674,6 +1728,89 @@ function deleteZoomRange(btn) {
   const sel = { since: chartGeom.t0, until: chartGeom.t1, device: state.device, view: String(state.view), expected_count: count };
   batchAction(() => postJSON("/api/selection/delete", sel), "chartMsg").then((d) => d && doneMsg("chartMsg", `${d.deleted.toLocaleString("de-DE")} Messpunkte gelöscht`));
 }
+
+// ---------- outlier finder ----------
+// Candidates of the range shown when "Ausreißer finden" was clicked (scope); refreshed after every action there.
+let outliers = null;   // { scope, checked, candidates: [{id, received_at, value, expected, deviation}] }
+async function findOutliers(scope) {
+  scope ??= chartGeom && { since: chartGeom.t0, until: chartGeom.t1, device: state.device, view: String(state.view) };
+  if (!scope) return;
+  showMsg("outMsg", "");
+  try {
+    outliers = { scope, ...await postJSON("/api/outliers", scope) };
+  } catch (err) {
+    outliers = { scope, checked: 0, candidates: [] };
+    showMsg("outMsg", statusBadge("bad", "var(--critical)", `Suche fehlgeschlagen: ${err.message}`));
+  }
+  renderOutliers();
+  renderChart();
+}
+const fmtDev = (c) => {
+  const d = gravUnit().p ? sgToPlato(c.value) - sgToPlato(c.expected) : c.deviation;
+  return `${d < 0 ? "−" : "+"}${fmtNum(Math.abs(d), gravUnit().p ? 1 : 4)}`;
+};
+function renderOutliers() {
+  $("outliers").hidden = !outliers;
+  if (!outliers) return;
+  const { scope, checked, candidates: cs } = outliers, u = gravUnit().unit;
+  $("outTitle").textContent = cs.length ? `${cs.length} Ausreißer` : "Keine Ausreißer";
+  $("outScope").textContent = `${checked.toLocaleString("de-DE")} Gravity-Werte geprüft · ${fmtDate(scope.since)} – ${fmtDate(scope.until)}`;
+  if (!cs.length) { $("outBody").innerHTML = ""; return; }
+  const actions = (id) => `<div class="actions"><button data-out="ignore">ignorieren</button><button data-out="correct">korrigieren…</button>` +
+    `<button class="danger" data-out="delete">löschen</button></div>`;
+  $("outBody").innerHTML = `<div class="table-wrap"><table><thead><tr><th>Zeit</th><th class="num">Wert (${u})</th><th class="num">erwartet</th><th class="num">Abweichung</th><th></th></tr></thead><tbody>` +
+    cs.map((c) => `<tr data-out-id="${c.id}"><td><button type="button" class="link" data-out="zoom" title="im Diagramm zeigen">${fmtTime(c.received_at)}</button></td>` +
+      `<td class="num">${fmtGrav(c.value)}</td><td class="num">${fmtGrav(c.expected)}</td><td class="num">${fmtDev(c)}</td><td>${actions(c.id)}</td></tr>`).join("") +
+    (cs.length > 1 ? `<tr><td colspan="4" class="muted">alle ${cs.length}</td><td><div class="actions"><button data-out="ignore-all">alle ignorieren</button>` +
+      `<button data-out="correct-all" title="jeden Wert auf seinen erwarteten Wert setzen">alle korrigieren</button><button class="danger" data-out="delete-all">alle löschen</button></div></td></tr>` : "") +
+    `</tbody></table></div>`;
+}
+// Run an action on candidates and search again in the same range.
+async function outlierAction(fn) {
+  if (await batchAction(fn, "outMsg")) await findOutliers(outliers.scope);
+}
+$("outFind").addEventListener("click", () => findOutliers());
+// Another device or view: the candidates belong to the old one.
+function closeOutliers() { if (outliers) { outliers = null; renderOutliers(); } }
+$("outClose").addEventListener("click", () => { closeOutliers(); renderChart(); $("outFind").focus(); });
+$("outBody").addEventListener("click", (ev) => {
+  const btn = ev.target.closest("button[data-out]"); if (!btn || !outliers) return;
+  const tr = btn.closest("[data-out-id]"), id = tr && Number(tr.dataset.outId);
+  const c = outliers.candidates.find((x) => x.id === id), all = outliers.candidates;
+  switch (btn.dataset.out) {
+    case "zoom":
+      chartZoom = { t0: c.received_at - 3 * 3600, t1: c.received_at + 3 * 3600 };
+      renderChart();
+      $("secChart").scrollIntoView({ behavior: scrollBehavior(), block: "start" });
+      return;
+    case "ignore": return outlierAction(() => postJSON("/api/readings/flags", { items: [{ id, flag: "ignored" }] }));
+    case "ignore-all": return outlierAction(() => postJSON("/api/readings/flags", { items: all.map((x) => ({ id: x.id, flag: "ignored" })) }));
+    case "correct-all":
+      if (confirmed(btn, "auf erwartete Werte setzen?"))
+        outlierAction(() => postJSON("/api/readings/flags", { items: all.map((x) => ({ id: x.id, flag: "corrected", gravity: x.expected })) }));
+      return;
+    case "delete":
+      if (confirmed(btn, "endgültig löschen?")) outlierAction(() => postJSON("/api/readings/delete", { ids: [id] }));
+      return;
+    case "delete-all":
+      if (confirmed(btn, `${all.length} endgültig löschen?`)) outlierAction(() => postJSON("/api/readings/delete", { ids: all.map((x) => x.id) }));
+      return;
+    case "correct": {
+      const cell = btn.closest("td");
+      cell.innerHTML = `<form class="actions" novalidate><input type="number" step="any" aria-label="korrigierter Wert in ${gravUnit().unit}" value="${toGravInput(c.expected)}">` +
+        `<button type="submit">übernehmen</button><button type="button" data-out="cancel">abbrechen</button><span class="field-err" hidden></span></form>`;
+      cell.querySelector("input").select();
+      return;
+    }
+    case "cancel": return renderOutliers();
+  }
+});
+$("outBody").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const id = Number(ev.target.closest("[data-out-id]").dataset.outId);
+  const item = correctionItem(id, ev.target.querySelector("input"), ev.target.querySelector(".field-err"));
+  if (item) outlierAction(() => postJSON("/api/readings/flags", { items: [item] }));
+});
 
 function onChartMove(ev) {
   if (!chartGeom) return;
@@ -1721,6 +1858,7 @@ function onChartMove(ev) {
   tip.innerHTML =
     `<div class="t">${fmtTime(p.received_at)}</div>` + lead.join("") +
     rest.map((l, i) => l + (i % 2 ? "<br>" : " · ")).join("").replace(/ · $/, "<br>") +
+    (p.flag ? `<div>${statusBadge("warn", "var(--warning-ink)", ignored(p) ? "ignoriert" : `korrigiert, gemessen ${fmtGrav(p.gravity_orig)}`)}</div>` : "") +
     `Grainfather ${fwdBadge(p)}` +
     (inGap ? `<div style="margin-top:4px">${statusBadge("warn", "var(--critical)", `Lücke ${fmtDuration(inGap.to - inGap.from)}, ~${inGap.missed} verpasst`)}</div>` : "");
   tip.style.display = "block";
@@ -1791,11 +1929,11 @@ function renderGravityColumns() {
   $("thGravDev").textContent = `Gravity (iSpindel, ${gravUnit().unit})`;
 }
 function rowHTML(r) {
-  return `<tr class="row" data-id="${r.id}">` +
+  return `<tr class="row${ignored(r) ? " ignored" : ""}" data-id="${r.id}">` +
     `<td class="c-time"><button type="button" class="link" aria-expanded="${state.open.has(r.id)}" aria-controls="detail-${r.id}">${fmtTime(r.received_at)}</button></td>` +
     `<td class="opt c-dev">${esc(r.device_name ?? "–")}</td>` +
     `<td class="num c-rssi">${r.rssi == null ? "–" : `${r.rssi}<span class="m-only"> dBm</span> ${rssiBadge(r.rssi)}`}</td>` +
-    `<td class="num opt">${fmtNum(r.angle, 2)}</td><td class="num opt c-grav-dev">${fmtGrav(r.gravity)}</td><td class="num c-corr">${fmtGrav(r.gravity_corr)}<span class="m-only">${r.gravity_corr != null ? " " + gravUnit().unit : ""}</span></td>` +
+    `<td class="num opt">${fmtNum(r.angle, 2)}</td><td class="num opt c-grav-dev">${fmtGrav(r.gravity)}</td><td class="num c-corr">${fmtGrav(r.gravity_corr)}<span class="m-only">${r.gravity_corr != null ? " " + gravUnit().unit : ""}</span>${r.flag ? `<span class="flag-mark">${ignored(r) ? "ignoriert" : "korrigiert"}</span>` : ""}</td>` +
     `<td class="num c-temp">${esc(fmtUnit(r.temperature, 1, tempUnit(r)))}</td>` +
     `<td class="num opt">${fmtUnit(r.battery, 2, "V")}</td><td class="num opt">${r.interval ? fmtDuration(r.interval) : "–"}</td>` +
     `<td class="c-fwd">${r.fwd_status === "skipped" ? `<span class="muted" title="nicht gesendet: ${esc(r.fwd_response)}">–</span>` : fwdBadge(r)}</td></tr>`;
@@ -1818,10 +1956,39 @@ function detailHTML(r) {
     (r.angle != null ? `<button data-calangle="${r.angle}">Winkel ${fmtNum(r.angle, 2)}° zum Kalibrieren verwenden</button>` : "") + `</div>` +
     `<div><b>An Grainfather</b> <span class="muted">${SENT.includes(r.fwd_status) ? "gesendet" : "wäre gesendet worden"}</span><pre>${esc(sent || "–")}</pre></div>` +
     `<div><b>Grainfather-Antwort</b> <span class="muted">${r.fwd_at ? fmtTime(r.fwd_at) : ""}</span>` +
-    `<pre>${r.fwd_status === "disabled" ? "Weiterleitung deaktiviert" : r.fwd_status === "skipped" ? "Nicht gesendet – " + esc(r.fwd_response) : esc(r.fwd_response ?? "(noch keine Antwort)")}</pre>` +
-    `<button class="danger" data-delreading="${r.id}" data-sent="${SENT.includes(r.fwd_status) ? 1 : 0}">Messpunkt löschen</button></div>` +
+    `<pre>${r.fwd_status === "disabled" ? "Weiterleitung deaktiviert" : r.fwd_status === "skipped" ? "Nicht gesendet – " + esc(r.fwd_response) : esc(r.fwd_response ?? "(noch keine Antwort)")}</pre></div>` +
+    flagBoxHTML(r) +
     `</div></td></tr>`;
 }
+// Marking of one reading: ignore, correct (value in the display unit), remove the mark, delete.
+function flagBoxHTML(r) {
+  const status = ignored(r) ? "ignoriert – zählt nicht für Glättung, SW, Alkohol und Trend"
+    : r.flag === "corrected" ? `korrigiert auf ${fmtGrav(r.gravity_corr)} ${gravUnit().unit} (gemessen ${fmtGrav(r.gravity_orig)} ${gravUnit().unit})`
+    : "nicht markiert";
+  const canFlag = gravOf(r) != null;
+  return `<div class="flag-box" data-flagbox="${r.id}"><b>Messpunkt</b> <span class="muted">${status}</span>` +
+    `<div class="actions" style="margin-top:6px">` +
+    (canFlag && !ignored(r) ? `<button data-flag="ignored">ignorieren</button>` : "") +
+    (canFlag ? `<button data-correct>korrigieren…</button>` : "") +
+    (r.flag ? `<button data-flag="">Markierung entfernen</button>` : "") +
+    `<button class="danger" data-delreading="${r.id}" data-sent="${SENT.includes(r.fwd_status) ? 1 : 0}">Messpunkt löschen</button></div>` +
+    `<form class="actions" data-correctform hidden style="margin-top:6px" novalidate>` +
+    `<input type="number" step="any" aria-label="korrigierter Wert in ${gravUnit().unit}" value="${canFlag ? toGravInput(gravOf(r)) : ""}"> ${gravUnit().unit}` +
+    `<button type="submit">übernehmen</button><span class="field-err" hidden></span></form>` +
+    `<div class="hint" style="margin-top:4px">Der Originalwert bleibt gespeichert; an Grainfather Gesendetes bleibt unverändert.</div></div>`;
+}
+const toGravInput = (sg) => gravUnit().p ? sgToPlato(sg).toFixed(1) : sg.toFixed(4);
+// Set or remove flags ({id, flag, gravity?, unit?} each); everything reloads via batchAction, also in other tabs.
+const setFlags = (items, msgId) => batchAction(() => postJSON("/api/readings/flags", { items }), msgId);
+// A correction typed in the display unit; shows the error next to the field. Returns the flag item or null.
+function correctionItem(id, input, err) {
+  const unit = gravUnit().p ? "P" : "SG", msg = gravityInputError(input.value, unit, "Korrekturwert");
+  input.setAttribute("aria-invalid", String(Boolean(msg)));
+  err.textContent = msg; err.hidden = !msg;
+  if (msg) { input.focus(); return null; }
+  return { id, flag: "corrected", gravity: Number(input.value), unit };
+}
+
 function renderTable(flashId) {
   const rows = state.readings.slice(-tableRows).reverse();
   // Rebuilding the rows must not lose keyboard focus (live readings re-render the table).
@@ -1864,6 +2031,7 @@ function renderGravity() {
   renderGravSummary();
   renderMeasure();   // display unit and formula affect the tile
   for (const b of state.batches) updateBatchRow(b);   // SW in the brew list
+  renderOutliers();
   if (state.readings.length || $("rows").childElementCount) { renderGravityColumns(); renderChart(); renderTable(); }
   updateGravityInfo();
 }
@@ -2186,6 +2354,7 @@ $("view").addEventListener("change", (ev) => {
   state.view = v === "active" || v === "all" ? v : Number(v);
   savePref("view", state.view);
   renderViewSelect();
+  closeOutliers();
   loadReadings();
 });
 $("curBatch").addEventListener("change", (ev) => {
@@ -2401,7 +2570,7 @@ function connectEvents() {
     liveBuffer?.push(r);
     const i = state.readings.findIndex((x) => x.id === r.id);
     if (i < 0) return;
-    state.readings[i] = r;
+    state.readings[i] = applyFlag(r);
     renderTiles(); renderTable();
   });
   on("settings", (ev) => {
@@ -2465,7 +2634,13 @@ $("dispUnit").addEventListener("click", (ev) => {
   const b = ev.target.closest("button"); if (b) setDisplayUnit(b.dataset.u);
 });
 $("device").addEventListener("change", (ev) => {
-  state.device = ev.target.value; savePref("device", state.device); loadReadings();
+  state.device = ev.target.value; savePref("device", state.device); closeOutliers(); loadReadings();
+});
+$("rows").addEventListener("submit", (ev) => {
+  ev.preventDefault();
+  const box = ev.target.closest("[data-flagbox]");
+  const item = box && correctionItem(Number(box.dataset.flagbox), ev.target.querySelector("input"), ev.target.querySelector(".field-err"));
+  if (item) setFlags([item], "rowsMsg");
 });
 $("rowsNote").addEventListener("click", (ev) => {
   if (ev.target.id !== "rowsMore") return;
@@ -2476,6 +2651,17 @@ $("rowsNote").addEventListener("click", (ev) => {
 $("rows").addEventListener("click", (ev) => {
   const cal = ev.target.closest("button[data-calangle]");
   if (cal) return useAngleForCalibration(Number(cal.dataset.calangle));
+  const box = ev.target.closest("[data-flagbox]");
+  if (box && ev.target.closest("button[data-flag]")) {
+    const flag = ev.target.closest("button[data-flag]").dataset.flag || null;
+    return setFlags([{ id: Number(box.dataset.flagbox), flag }], "rowsMsg");
+  }
+  if (box && ev.target.closest("button[data-correct]")) {
+    const form = box.querySelector("[data-correctform]");
+    form.hidden = false;
+    form.querySelector("input").focus();
+    return;
+  }
   const del = ev.target.closest("button[data-delreading]");
   if (del) {
     if (!confirmed(del, `Wirklich löschen?${keptAtGrainfather(Number(del.dataset.sent))}`)) return;
