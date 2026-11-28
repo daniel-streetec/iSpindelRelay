@@ -434,9 +434,15 @@ async function loadDevices() {
   const names = state.devices.map((d) => d.name ?? "");
   if (!names.includes(state.device)) state.device = names[0] ?? "";
   sel.innerHTML = state.devices.length
-    ? state.devices.map((d) => `<option value="${esc(d.name ?? "")}">${esc(d.name ?? "(ohne Namen)")} (${d.count})</option>`).join("")
+    ? state.devices.map((d) => `<option value="${esc(d.name ?? "")}">${esc(deviceLabel(d))}</option>`).join("")
     : '<option value="">keine Geräte</option>';
   sel.value = state.device;
+}
+const deviceLabel = (d) => `${d.name ?? "(ohne Namen)"} (${d.count.toLocaleString("de-DE")})`;
+// Live updates only touch the label, so an open dropdown stays open.
+function updateDeviceOption(d) {
+  const opt = [...$("device").options].find((o) => o.value === (d.name ?? ""));
+  if (opt) opt.textContent = deviceLabel(d);
 }
 
 const batchView = () => typeof state.view === "number";
@@ -465,7 +471,7 @@ function renderViewSelect() {
   const opts = [`<option value="active">Aktuell (ohne Archiv)</option>`, `<option value="all">Alle Daten</option>`];
   if (state.batches.length) {
     opts.push(`<optgroup label="Sud">` + state.batches.map((b) =>
-      `<option value="${b.id}">${esc(b.name)} (${b.count})${b.archived ? " · archiviert" : ""}</option>`).join("") + `</optgroup>`);
+      `<option value="${b.id}">${esc(viewLabel(b))}</option>`).join("") + `</optgroup>`);
   }
   $("view").innerHTML = opts.join("");
   $("view").value = String(state.view);
@@ -972,8 +978,8 @@ function renderBatches() {
     const status = b.id === state.currentBatch ? statusBadge("good", "var(--good)", "läuft")
       : b.archived ? statusBadge("wait", "var(--text-3)", "archiviert") : '<span class="muted">aktiv</span>';
     return `<tr data-batch="${b.id}"><td>${esc(b.name)}</td>` +
-      `<td>${b.first ? `${fmtTime(b.first)} – ${fmtTime(b.last)}` : '<span class="muted">noch keine Daten</span>'}</td>` +
-      `<td class="num">${b.count.toLocaleString("de-DE")}</td><td>${status}</td><td><div class="actions">` +
+      `<td data-cell="span">${batchSpan(b)}</td>` +
+      `<td class="num" data-cell="count">${b.count.toLocaleString("de-DE")}</td><td>${status}</td><td><div class="actions">` +
       `<button data-act="show">anzeigen</button>` +
       (b.archived ? `<button data-act="restore">wiederherstellen</button>` : `<button data-act="archive">archivieren</button>`) +
       (b.id === state.currentBatch ? "" : `<button data-act="current">als laufend</button>`) +
@@ -983,6 +989,21 @@ function renderBatches() {
       `</div></td></tr>`;
   }).join("");
   $("noBatches").hidden = state.batches.length > 0;
+}
+
+const viewLabel = (b) => `${b.name} (${b.count.toLocaleString("de-DE")})${b.archived ? " · archiviert" : ""}`;
+const batchSpan = (b) => b.first ? `${fmtTime(b.first)} – ${fmtTime(b.last)}` : '<span class="muted">noch keine Daten</span>';
+
+// Live update of one brew: only the counter/period cells and labels change, so a running
+// rename, an armed delete button or an open dropdown is left alone.
+function updateBatchRow(b) {
+  const tr = document.querySelector(`#batchRows tr[data-batch="${b.id}"]`);
+  if (tr) {
+    tr.querySelector('[data-cell="span"]').innerHTML = batchSpan(b);
+    tr.querySelector('[data-cell="count"]').textContent = b.count.toLocaleString("de-DE");
+  }
+  const opt = [...$("view").options].find((o) => o.value === String(b.id));
+  if (opt) opt.textContent = viewLabel(b);
 }
 
 function syncAssignForm() {
@@ -1073,7 +1094,11 @@ $("batchRows").addEventListener("click", (ev) => {
       td.innerHTML = `<input type="text" maxlength="100" value="${esc(b.name)}" aria-label="Neuer Name" style="width:160px">`;
       const input = td.firstElementChild;
       input.focus(); input.select();
+      // Enter/Escape re-render the row, which can fire blur as well: only the first call counts.
+      let finished = false;
       const done = (save) => {
+        if (finished) return;
+        finished = true;
         const name = input.value.trim();
         if (save && name && name !== b.name) batchAction(() => postJSON(`/api/batches/${id}`, { name }, "PATCH"));
         else renderBatches();
@@ -1128,16 +1153,18 @@ function connectEvents() {
   };
   es.onerror = () => { if (!loadFailed) setLive(false, "getrennt – verbinde neu…"); };
   es.addEventListener("reading", async (ev) => {
-    const r = JSON.parse(ev.data);
-    if (!state.devices.some((d) => (d.name ?? "") === (r.device_name ?? ""))) {
-      await loadDevices();
-      if (state.device !== (r.device_name ?? "")) return loadReadings();
-    }
-    const dev = state.devices.find((d) => (d.name ?? "") === (r.device_name ?? ""));
-    if (dev) { dev.count++; dev.last_seen = r.received_at; }
+    const r = JSON.parse(ev.data), name = r.device_name ?? "";
+    const dev = state.devices.find((d) => (d.name ?? "") === name);
+    if (dev) { dev.count++; dev.last_seen = r.received_at; updateDeviceOption(dev); }
     const batch = state.batches.find((b) => b.id === r.batch_id);
-    if (batch) { batch.count++; batch.first ??= r.received_at; batch.last = r.received_at; renderBatches(); }
-    if ((r.device_name ?? "") !== state.device || !inView(r)) return;
+    if (batch) { batch.count++; batch.first ??= r.received_at; batch.last = r.received_at; updateBatchRow(batch); }
+    if (!dev) {
+      // New device: the reloaded list already contains this reading in its count.
+      const before = state.device;
+      await loadDevices();
+      if (state.device !== before) return loadReadings();
+    }
+    if (name !== state.device || !inView(r)) return;
     state.readings.push(r);
     renderTiles(); renderChart(); renderTable(r.id);
   });
