@@ -274,6 +274,25 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
 @media (min-width: 1600px) {
   .layout { display: grid; grid-template-columns: minmax(0, 1fr) clamp(440px, 30vw, 640px); gap: 16px; align-items: start; }
   #chart { height: clamp(320px, 38vh, 560px); }
+  /* The side column stays in view while the table is scrolled; if it gets taller than the screen (calibration
+     open), it scrolls on its own. */
+  .col-side { position: sticky; top: 16px; max-height: calc(100vh - 32px); overflow-y: auto; overscroll-behavior: contain;
+    scrollbar-width: thin; padding-bottom: 2px; }
+  .col-side > :last-child { margin-bottom: 0; }
+}
+/* Very wide screens (2560 px at 100 %): everything a step larger, so it doesn't look lost. */
+@media (min-width: 2200px) {
+  body { font-size: 15px; }
+  h1 { font-size: 22px; }
+  h2 { font-size: 16px; }
+  .tile .label, th, .card-head .hint, .legend, .batch-meta, .menu summary { font-size: 13px; }
+  .tile .sub, .status, .batch-row, .batch-info, .gf-ctl, .formula-info, .gf-status, .gf-status .status,
+  .calib summary, .calib p, details.tools > summary, details.more > summary, .more-body, .jump, .live { font-size: 14px; }
+  .tile .value { font-size: 32px; }
+  .tile .value small { font-size: 15px; }
+  .tile .value .status { font-size: 22px; }
+  #chart text { font-size: 12px; }
+  .tooltip { font-size: 13px; }
 }
 /* Phone: compact header (selects side by side, period buttons full width), 2-column tiles, shorter chart. */
 @media (max-width: 600px) {

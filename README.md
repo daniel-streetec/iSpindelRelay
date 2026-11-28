@@ -64,7 +64,8 @@ Darunter:
 - **Sude & Archiv**: laufenden Sud festlegen, Zeiträume einem Sud zuordnen, archivieren, wiederherstellen, löschen
 
 Auf breiten Bildschirmen (ab 1600 px) stehen Diagramm und Tabelle links, *Grainfather* und *Sude & Archiv* rechts
-daneben. Darunter gibt es unter dem Kopf Sprungmarken (Diagramm · Daten · Grainfather · Sude). Auf dem Handy liegen
+daneben; diese Spalte bleibt beim Scrollen der Tabelle sichtbar (ist sie höher als der Bildschirm, scrollt sie für
+sich). Ab 2200 px (z. B. 2560 px bei 100 %) ist die Schrift eine Stufe größer. Darunter gibt es unter dem Kopf Sprungmarken (Diagramm · Daten · Grainfather · Sude). Auf dem Handy liegen
 die Kacheln zweispaltig, damit das Diagramm schon auf dem ersten Bildschirm beginnt. Der Tab-Titel zeigt
 „⚠ überfällig“ bzw. die aktuelle Gravity, die Browserleiste auf dem Handy folgt dem Hell-/Dunkel-Modus.
 
