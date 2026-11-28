@@ -185,7 +185,11 @@ details.tools[open] > summary { margin-bottom: 10px; }
 .card-head .hint { color: var(--text-3); font-size: 12px; }
 .card-head .push { margin-left: auto; }
 .chart-wrap { position: relative; }
-#chart { display: block; width: 100%; height: 320px; touch-action: pan-y; }
+.zoom-sel { position: absolute; pointer-events: none; background: color-mix(in srgb, var(--series) 14%, transparent);
+  border-left: 1px solid var(--series); border-right: 1px solid var(--series); }
+@media (pointer: fine) { #chart { cursor: crosshair; } }
+.zoom-note button.link { color: var(--text-2); }
+#chart { display: block; width: 100%; height: 320px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 #chart text { fill: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 .empty { color: var(--text-3); padding: 20px 0; text-align: center; }
 .tooltip {
@@ -368,11 +372,13 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
       </div>
       <span class="hint" id="chartHint">Lücken = ausgebliebene Sendungen (Intervall × 1,5 überschritten)</span>
       <span id="chartLimit" hidden></span>
+      <span class="hint zoom-note" id="chartZoom" hidden><span id="chartZoomText"></span> <button type="button" class="link" id="chartZoomReset"></button></span>
     </div>
     <div class="chart-wrap" id="chartWrap">
       <svg id="chart" role="img" aria-labelledby="chartTitle" aria-describedby="chartDesc"></svg>
       <p class="sr-only" id="chartDesc"></p>
       <div class="tooltip" id="tip"></div>
+      <div class="zoom-sel" id="zoomSel" hidden></div>
     </div>
     <div class="legend" id="legend"></div>
   </section>
@@ -783,6 +789,7 @@ async function loadReadings() {
   liveBuffer = null;
   state.readings = rows;
   tableRows = TABLE_PAGE;
+  resetChartZoom();
   pruneWindow();
   hideBanner();
   $("csv").href = "/api/readings.csv?" + params;
@@ -1025,9 +1032,29 @@ function renderChart() {
   const now = Date.now() / 1000;
   let t0 = state.hours && !batchView() ? now - state.hours * 3600 : points[0].received_at;
   let t1 = batchView() ? points[points.length - 1].received_at : now;
-  if (t1 - t0 < 600) t0 = t1 - 600;
+  // Zoom: a range dragged with the mouse, or automatically onto the data when it covers less than 20 % of
+  // the window (fresh brew or device); "ganzes Fenster" turns the automatic zoom off until the next load.
+  let zoom = null;
+  if (chartZoom) {
+    const c = (chartZoom.t0 + chartZoom.t1) / 2, half = Math.max(60, (chartZoom.t1 - chartZoom.t0) / 2);   // at least 2 min
+    t0 = c - half; t1 = c + half; zoom = "manual";
+  }
+  else if (!chartFullWindow && state.hours && !batchView()) {
+    const first = points[0].received_at, last = points[points.length - 1].received_at, span = last - first;
+    if (span < (t1 - t0) * 0.2) {
+      const pad = Math.max(span * 0.05, 120);
+      t0 = Math.max(t0, first - pad);
+      t1 = Math.min(t1, last + pad);   // a device that went silent: don't leave the right side empty either
+      zoom = "auto";
+    }
+  }
+  if (t1 - t0 < 600 && zoom !== "manual") t0 = t1 - 600;
+  $("chartZoom").hidden = !zoom;
+  $("chartZoomText").textContent = zoom === "manual" ? "gezoomt" : zoom ? "gezoomt auf die Daten" : "";
+  $("chartZoomReset").textContent = zoom === "manual" ? "zurücksetzen" : "ganzes Fenster";
 
-  const vals = points.map((p) => p[state.metric]);
+  const inWindow = points.filter((p) => p.received_at >= t0 && p.received_at <= t1);
+  const vals = (inWindow.length ? inWindow : points).map((p) => p[state.metric]);
   let lo = Math.min(...vals), hi = Math.max(...vals);
   // Text alternative for screen readers; the data table below holds the individual values.
   const unit = state.metric === "temperature" ? tempUnit(points[points.length - 1]) : metric.unit;
@@ -1096,7 +1123,7 @@ function renderChart() {
   const cross = svg("line", { y1: m.t, y2: m.t + ih, stroke: "var(--text-3)", "stroke-width": 1, visibility: "hidden" }, el);
   const focus = svg("circle", { r: 5, fill: "var(--series)", stroke: "var(--surface)", "stroke-width": 2, visibility: "hidden" }, el);
   svg("rect", { x: m.l, y: m.t, width: iw, height: ih, fill: "transparent", id: "hit" }, el);
-  chartGeom = { points, x, y, cross, focus, m, iw, gaps, t0, t1 };
+  chartGeom = { points, x, y, cross, focus, m, iw, ih, gaps, t0, t1 };
 
   const legend = [];
   if (state.metric === "rssi") legend.push(...BANDS.map((b, i) => `<span><i style="background:${b.color}"></i>${b.label} ${i === 0 ? `≥ ${b.min}` : i === BANDS.length - 1 ? `< ${BANDS[i - 1].min}` : `${b.min} … ${BANDS[i - 1].min}`}</span>`));
@@ -1136,6 +1163,46 @@ function onChartMove(ev) {
 function onChartLeave() {
   $("tip").style.display = "none";
   if (chartGeom) { chartGeom.cross.setAttribute("visibility", "hidden"); chartGeom.focus.setAttribute("visibility", "hidden"); }
+}
+
+// Chart zoom state (reset by every load) and pointer handling: mouse drag selects a range to zoom into,
+// double click resets; on touch a tap shows the tooltip, which stays until a tap elsewhere or 4 s.
+let chartZoom = null, chartFullWindow = false, dragX = null, tipTimer = null, lastClick = 0;
+function resetChartZoom() { chartZoom = null; chartFullWindow = false; }
+const chartX = (ev) => ev.clientX - $("chart").getBoundingClientRect().left;
+function onChartDown(ev) {
+  if (ev.pointerType === "mouse") {
+    if (ev.button !== 0 || !chartGeom) return;
+    const px = chartX(ev), { m, iw } = chartGeom;
+    if (px >= m.l && px <= m.l + iw) { dragX = px; $("chart").setPointerCapture(ev.pointerId); }
+    return;
+  }
+  onChartMove(ev);   // touch/pen: a tap shows the value
+  clearTimeout(tipTimer);
+  tipTimer = setTimeout(onChartLeave, 4000);
+}
+function onChartDrag(ev) {
+  if (dragX == null || !chartGeom) return onChartMove(ev);
+  const { m, iw, ih } = chartGeom, px = Math.min(m.l + iw, Math.max(m.l, chartX(ev)));
+  const sel = $("zoomSel");
+  sel.hidden = Math.abs(px - dragX) < 4;
+  Object.assign(sel.style, { left: Math.min(px, dragX) + "px", width: Math.abs(px - dragX) + "px", top: m.t + "px", height: ih + "px" });
+  onChartMove(ev);
+}
+function onChartUp(ev) {
+  if (dragX == null || !chartGeom) return;
+  const { m, iw, t0, t1 } = chartGeom, px = Math.min(m.l + iw, Math.max(m.l, chartX(ev)));
+  const a = Math.min(px, dragX), b = Math.max(px, dragX);
+  dragX = null;
+  $("zoomSel").hidden = true;
+  if (b - a < 10) {   // a click; two within 400 ms reset the zoom (own detection: no dblclick after pointer capture)
+    if (Date.now() - lastClick < 400 && chartZoom) { chartZoom = null; renderChart(); }
+    lastClick = Date.now();
+    return;
+  }
+  const t = (p) => t0 + (p - m.l) / iw * (t1 - t0);
+  chartZoom = { t0: t(a), t1: t(b) };
+  renderChart();
 }
 
 function rowHTML(r) {
@@ -1770,8 +1837,16 @@ $("rows").addEventListener("click", (ev) => {
   renderTable();
 });
 const chartEl = $("chart");
-chartEl.addEventListener("pointermove", onChartMove);
-chartEl.addEventListener("pointerleave", onChartLeave);
+chartEl.addEventListener("pointerdown", onChartDown);
+chartEl.addEventListener("pointermove", onChartDrag);
+chartEl.addEventListener("pointerup", onChartUp);
+chartEl.addEventListener("pointercancel", () => { dragX = null; $("zoomSel").hidden = true; });
+chartEl.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse" && dragX == null) onChartLeave(); });
+document.addEventListener("pointerdown", (ev) => { if (ev.pointerType !== "mouse" && !chartEl.contains(ev.target)) onChartLeave(); });
+$("chartZoomReset").addEventListener("click", () => {
+  if (chartZoom) chartZoom = null; else chartFullWindow = true;
+  renderChart();
+});
 new ResizeObserver(() => renderChart()).observe($("chartWrap"));
 $("gfOpen").addEventListener("click", () => {
   $("gravCard").open = true;

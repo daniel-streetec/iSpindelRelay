@@ -32,7 +32,10 @@ Oben vier Kacheln mit dem aktuellen Stand des gewählten Geräts:
 
 Darunter:
 
-- **Diagramm** für RSSI, Gravity, Temperatur, Winkel und Batterie mit markierten Lücken
+- **Diagramm** für RSSI, Gravity, Temperatur, Winkel und Batterie mit markierten Lücken. Belegen die Daten weniger
+  als 20 % des Zeitraums (frischer Sud, neues Gerät), zoomt es auf die Daten („ganzes Fenster“ hebt das auf). Mit der
+  Maus lässt sich ein Bereich aufziehen, Doppelklick setzt zurück; „aus Diagramm übernehmen“ bei *Daten zuordnen oder
+  löschen* übernimmt den sichtbaren Bereich. Auf Touch-Geräten zeigt ein Tippen den Wert an.
 - **Tabelle** der Datensätze: die neuesten 25, „weitere 100 anzeigen“ lädt nach (bis 1 000, der Rest per CSV). Auf
   dem Desktop scrollt die Tabelle innerhalb der Karte mit festem Kopf. Ein Klick zeigt den Roh-JSON und die Antwort von Grainfather (bzw. warum nicht gesendet
   wurde). **CSV-Export** (der aktuellen Ansicht) im Kopf der Tabelle.
