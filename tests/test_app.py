@@ -152,6 +152,7 @@ def expected_sg(tilt):
 def test_compile_formula():
     assert compile_formula(FORMULA)(45.1) == pytest.approx(expected_sg(45.1))
     assert compile_formula("1 + 0.001*tilt - 0.0001*(temp-20)")(10, 30) == pytest.approx(1.009)
+    assert compile_formula("1\u22120.001*tilt")(10) == pytest.approx(0.99)   # typographic minus
     assert sg_to_plato(1.040) == pytest.approx(9.99, abs=0.02)
     for bad in ["", "tilt +", "__import__('os')", "tilt.real", "x*2", "abs(tilt)", "1/(tilt-45)", "9**9**9"]:
         with pytest.raises(ValueError):

@@ -38,7 +38,8 @@ def compile_formula(text: str) -> Formula:
     if len(text) > MAX_FORMULA_CHARS:
         raise ValueError(f"Formel ist länger als {MAX_FORMULA_CHARS} Zeichen")
     try:
-        tree = ast.parse(text.replace("^", "**"), mode="eval")
+        # U+2212 (typographic minus) sneaks in when copying formulas from web pages or documents.
+        tree = ast.parse(text.replace("^", "**").replace("\u2212", "-"), mode="eval")
     except SyntaxError as exc:
         raise ValueError(f"Formel ist ungültig: {exc.msg}") from None
 
