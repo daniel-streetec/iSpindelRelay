@@ -148,7 +148,9 @@ Daten“ oder einen einzelnen Sud.
 **Diagramm** für Gravity, RSSI, Temperatur, Winkel und Batterie. Längere Ausfälle sind markiert, einzelne verpasste
 Sendungen unterbrechen nur die Linie. Belegen die Daten weniger als 20 % des Zeitraums, zoomt es auf die Daten
 („ganzes Fenster“ hebt das auf). Mit der Maus lässt sich ein Bereich aufziehen, Doppelklick setzt zurück. Auf
-Touch-Geräten zeigt ein Tippen den Wert.
+Touch-Geräten zeigt ein Tippen den Wert. Im aufgezogenen Bereich löscht **Ausschnitt löschen (N Messpunkte)** alle
+Datensätze dieses Zeitraums (Gerät und Ansicht wie angezeigt) nach einem zweiten Klick; hat sich die Anzahl
+inzwischen geändert, lehnt der Server ab.
 
 **Mehrere Kurven**: Die Schaltflächen über dem Diagramm sind Umschalter, mindestens eine bleibt an (Standard:
 Gravity). Bis zu zwei Einheiten gleichzeitig: die zuerst gewählte links, die zweite rechts (beide Gravity-Werte
@@ -157,8 +159,10 @@ Achsenbeschriftung ist in der Farbe ihrer Kurve, der Tooltip zeigt alle gewählt
 Browser.
 
 **Tabelle**: die neuesten 25 Datensätze, „weitere 100 anzeigen“ lädt nach (bis 1 000, alles per **CSV-Export**).
-Ein Klick auf eine Zeile zeigt Roh-JSON, gesendeten Body und Antwort von Grainfather. Übersprungene Sendungen
-erscheinen als „–“ (Grund im Tooltip).
+Ein Klick auf eine Zeile zeigt Roh-JSON, gesendeten Body und Antwort von Grainfather, dazu **Messpunkt löschen**
+(zweiter Klick bestätigt). Übersprungene Sendungen erscheinen als „–“ (Grund im Tooltip). Gelöschte Messpunkte
+fehlen sofort in Diagramm, Tabelle, Kacheln und Sud-Werten (auch SW), in allen offenen Dashboards; bereits an
+Grainfather gesendete Werte bleiben dort erhalten.
 
 **Grainfather** (aufklappbar): Statuszeile, Schalter „Automatisch weiterleiten“, Intervall, *Jetzt senden*, Details
 (Ziel-URL, Erfolgsquote, letzte Antwort), Gravity-Quelle, Formel mit Live-Vorschau und Kalibrierung.
@@ -216,6 +220,7 @@ Hinweise für automatisierte Tests (Testserver, Fake-Device, UI-Prüfung) stehen
 | `POST` | *beliebig* (z. B. `/ispindel`, außer `/api/…`) | Datensatz der iSpindel annehmen |
 | `GET` | `/api/readings?hours=24&device=<name>&view=active&limit=20000` | Datensätze, älteste zuerst (`hours=0` = alle, `device=__none__` = ohne Gerätenamen, ohne `device` = alle Geräte; `view` = `active`, `all` oder Sud-ID) |
 | `GET` | `/api/readings.csv` | CSV-Export (gleiche Parameter, ohne Limit) |
+| `DELETE` | `/api/readings/{id}` | einen Datensatz löschen (404, wenn es ihn nicht gibt) |
 | `GET` | `/api/devices` | bekannte Geräte mit neuesten Werten |
 | `GET` | `/api/config` | Konfiguration und Weiterleitungsstatus |
 | `PUT` | `/api/settings` | `forward_enabled`, `forward_min_interval`, `gravity_mode`, `gravity_formula`, `grainfather_unit`, `display_unit` (Dashboard: `SG`/`P`) (alle optional) |

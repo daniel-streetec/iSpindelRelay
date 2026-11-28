@@ -303,6 +303,8 @@ details.tools[open] > summary { margin-bottom: var(--sp-3); }
 .zoom-sel { position: absolute; pointer-events: none; background: color-mix(in srgb, var(--series) 14%, transparent);
   border-left: 1px solid var(--series); border-right: 1px solid var(--series); }
 .zoom-note button.link { color: var(--text-2); padding: 4px 0; }
+.zoom-note button.link.danger { color: var(--critical); margin-left: 6px; }
+.zoom-note button.link.danger[data-armed] { color: var(--on-critical); padding: 4px 8px; text-decoration: none; }
 .tooltip {
   position: absolute; pointer-events: none; background: var(--surface); color: var(--text);
   border: 1px solid var(--border); border-radius: var(--r-md); padding: var(--sp-2) var(--sp-3); font-size: var(--fs-xs);
@@ -519,7 +521,9 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
       </div>
       <span class="hint" id="chartHint">Lücken = ausgebliebene Sendungen (Intervall × 1,5 überschritten)</span>
       <span id="chartLimit" hidden></span>
-      <span class="hint zoom-note" id="chartZoom" hidden><span id="chartZoomText"></span> <button type="button" class="link" id="chartZoomReset"></button></span>
+      <span class="hint zoom-note" id="chartZoom" hidden><span id="chartZoomText"></span> <button type="button" class="link" id="chartZoomReset"></button>
+        <button type="button" class="link danger" id="chartZoomDel" title="alle Messpunkte im gezoomten Bereich (Gerät und Ansicht wie gezeigt) endgültig löschen" hidden></button></span>
+      <span id="chartMsg" role="status" hidden></span>
     </div>
     <div class="chart-wrap" id="chartWrap">
       <svg id="chart" role="img" aria-labelledby="chartTitle" aria-describedby="chartDesc"></svg>
@@ -548,6 +552,7 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
     </div>
     <div class="empty" id="noRows" hidden>Noch keine Daten im Zeitraum.</div>
     <div class="batch-info" id="rowsNote" hidden style="margin:10px 0 0"></div>
+    <div class="batch-info msg" id="rowsMsg" role="status" hidden style="margin:10px 0 0"></div>
   </section>
 
   </div>
@@ -853,6 +858,12 @@ const metricUnit = (k, last) => k === "temperature" ? tempUnit(last) : GRAVITY_M
 function showMsg(id, html) {
   $(id).innerHTML = html ?? "";
   $(id).hidden = !html;
+}
+// Success note that goes away by itself (unless something else was shown there meanwhile).
+function doneMsg(id, text) {
+  showMsg(id, statusBadge("good", "var(--good)", text));
+  const html = $(id).innerHTML;
+  setTimeout(() => { if ($(id).innerHTML === html) showMsg(id, ""); }, 6000);
 }
 
 // Mark an input as invalid with a message next to it (or clear it with an empty message).
@@ -1488,6 +1499,7 @@ function renderChart() {
   $("chartZoom").hidden = !zoom;
   $("chartZoomText").textContent = zoom === "manual" ? "gezoomt" : zoom ? "gezoomt auf die Daten" : "";
   $("chartZoomReset").textContent = zoom === "manual" ? "zurücksetzen" : "ganzes Fenster";
+  renderZoomDelete(zoom === "manual" ? state.readings.filter((r) => r.received_at >= t0 && r.received_at <= t1) : []);
 
   // Values of a series in the visible range (all of them if none is visible).
   const visible = (s) => {
@@ -1623,6 +1635,27 @@ function renderChart() {
   // Counts only the drawn bands; the reception tile has the total.
   if (bands.length) legend.push(`<span><i style="background:var(--gap);outline:1px solid var(--critical)"></i>${bands.length === 1 ? "Ausfall" : `${bands.length} Ausfälle`} (${bands.reduce((a, gp) => a + gp.missed, 0)} verpasst)</span>`);
   $("legend").innerHTML = legend.join("");
+}
+
+// "Ausschnitt löschen": all readings of the zoomed range (device and view as shown), two clicks. The label is left
+// alone while armed, so a live re-render doesn't cancel the confirmation.
+function renderZoomDelete(inRange) {
+  const btn = $("chartZoomDel");
+  btn.hidden = !inRange.length;
+  if (btn.dataset.armed) return;
+  btn.dataset.count = inRange.length;
+  btn.dataset.sent = inRange.filter((r) => SENT.includes(r.fwd_status)).length;
+  btn.textContent = `Ausschnitt löschen (${inRange.length.toLocaleString("de-DE")} Messpunkt${inRange.length === 1 ? "" : "e"})`;
+}
+// Already forwarded values stay at Grainfather: say so in the confirmation.
+const keptAtGrainfather = (sent) => !sent ? "" : sent === 1 ? " (bei Grainfather bleibt der gesendete Wert)"
+  : ` (bei Grainfather bleiben ${sent.toLocaleString("de-DE")} gesendete Werte)`;
+function deleteZoomRange(btn) {
+  if (!chartGeom || !chartZoom) return;
+  const count = Number(btn.dataset.count), sent = Number(btn.dataset.sent);
+  if (!confirmed(btn, `${count.toLocaleString("de-DE")} Messpunkt${count === 1 ? "" : "e"} endgültig löschen?${keptAtGrainfather(sent)}`)) return;
+  const sel = { since: chartGeom.t0, until: chartGeom.t1, device: state.device, view: String(state.view), expected_count: count };
+  batchAction(() => postJSON("/api/selection/delete", sel), "chartMsg").then((d) => d && doneMsg("chartMsg", `${d.deleted.toLocaleString("de-DE")} Messpunkte gelöscht`));
 }
 
 function onChartMove(ev) {
@@ -1763,7 +1796,8 @@ function detailHTML(r) {
     (r.angle != null ? `<button data-calangle="${r.angle}">Winkel ${fmtNum(r.angle, 2)}° zum Kalibrieren verwenden</button>` : "") + `</div>` +
     `<div><b>An Grainfather</b> <span class="muted">${SENT.includes(r.fwd_status) ? "gesendet" : "wäre gesendet worden"}</span><pre>${esc(sent || "–")}</pre></div>` +
     `<div><b>Grainfather-Antwort</b> <span class="muted">${r.fwd_at ? fmtTime(r.fwd_at) : ""}</span>` +
-    `<pre>${r.fwd_status === "disabled" ? "Weiterleitung deaktiviert" : r.fwd_status === "skipped" ? "Nicht gesendet – " + esc(r.fwd_response) : esc(r.fwd_response ?? "(noch keine Antwort)")}</pre></div>` +
+    `<pre>${r.fwd_status === "disabled" ? "Weiterleitung deaktiviert" : r.fwd_status === "skipped" ? "Nicht gesendet – " + esc(r.fwd_response) : esc(r.fwd_response ?? "(noch keine Antwort)")}</pre>` +
+    `<button class="danger" data-delreading="${r.id}" data-sent="${SENT.includes(r.fwd_status) ? 1 : 0}">Messpunkt löschen</button></div>` +
     `</div></td></tr>`;
 }
 function renderTable(flashId) {
@@ -2415,6 +2449,15 @@ $("rowsNote").addEventListener("click", (ev) => {
 $("rows").addEventListener("click", (ev) => {
   const cal = ev.target.closest("button[data-calangle]");
   if (cal) return useAngleForCalibration(Number(cal.dataset.calangle));
+  const del = ev.target.closest("button[data-delreading]");
+  if (del) {
+    if (!confirmed(del, `Wirklich löschen?${keptAtGrainfather(Number(del.dataset.sent))}`)) return;
+    const id = Number(del.dataset.delreading);
+    return batchAction(() => postJSON(`/api/readings/${id}`, undefined, "DELETE"), "rowsMsg").then((d) => {
+      state.open.delete(id);
+      if (d) doneMsg("rowsMsg", "Messpunkt gelöscht");
+    });
+  }
   const tr = ev.target.closest("tr.row"); if (!tr) return;
   const id = Number(tr.dataset.id);
   state.open.has(id) ? state.open.delete(id) : state.open.add(id);
@@ -2427,6 +2470,7 @@ chartEl.addEventListener("pointerup", onChartUp);
 chartEl.addEventListener("pointercancel", () => { dragX = null; $("zoomSel").hidden = true; });
 chartEl.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse" && dragX == null) onChartLeave(); });
 document.addEventListener("pointerdown", (ev) => { if (ev.pointerType !== "mouse" && !chartEl.contains(ev.target)) onChartLeave(); });
+$("chartZoomDel").addEventListener("click", (ev) => deleteZoomRange(ev.currentTarget));
 $("chartZoomReset").addEventListener("click", () => {
   if (chartZoom) chartZoom = null; else chartFullWindow = true;
   renderChart();

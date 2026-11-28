@@ -408,6 +408,13 @@ def create_app(settings: Settings | None = None,
         return Response(buffer.getvalue(), media_type="text/csv",
                         headers={"Content-Disposition": 'attachment; filename="ispindel.csv"'})
 
+    @app.delete("/api/readings/{reading_id}")
+    async def delete_reading(reading_id: int) -> dict:
+        if not db.delete_reading(reading_id):
+            raise HTTPException(404, "Datensatz nicht gefunden")
+        log.info("Deleted reading #%d", reading_id)
+        return {"deleted": 1, **data_changed()}
+
     def selection_args(sel: Selection) -> dict:
         return {"since": sel.since, "until": sel.until, "device": sel.device or None, "view": parse_view(sel.view)}
 

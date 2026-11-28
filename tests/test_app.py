@@ -522,6 +522,22 @@ def test_manual_original_gravity(client):
     assert client.patch(url, json={"og_mode": "manual"}).json()["batches"][0]["og"] == pytest.approx(plato_to_sg(13.0))
 
 
+def test_delete_single_reading_updates_original_gravity(client):
+    client.post("/api/batches", json={"name": "IPA", "current": True})
+    bad = post_at(client, 1000, gravity=1.080, temperature=20.0)                 # faulty first reading
+    post_at(client, 1900, gravity=1.050, temperature=20.0)
+    for i in range(8):
+        post_at(client, 9500 + i * 900, gravity=1.040, temperature=20.0)
+    assert client.get("/api/batches").json()["batches"][0]["og"] == pytest.approx(1.065)   # median of 1.080, 1.050
+    resp = client.delete(f"/api/readings/{bad}").json()
+    assert resp["deleted"] == 1
+    batch = resp["batches"][0]
+    # The first-2-h window now starts at the next reading: 1.050 (1.040 from 9500 on is outside it).
+    assert batch["og"] == pytest.approx(1.050) and batch["count"] == 9
+    assert bad not in ids(client)
+    assert client.delete(f"/api/readings/{bad}").status_code == 404
+
+
 def test_batches_table_migration(tmp_path):
     conn = sqlite3.connect(tmp_path / "test.db")
     conn.execute("CREATE TABLE batches (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "

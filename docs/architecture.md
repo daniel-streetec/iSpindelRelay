@@ -50,7 +50,8 @@ Broker ──SSE /api/events──▶ Dashboard (patcht seinen Zustand, lädt be
   `OG_WINDOW` (2 h) ab dem ersten Wert (`og_preliminary`, solange es noch keinen späteren Wert gibt); `og` ist bei
   `og_mode = manual` der eingegebene `og_manual`, sonst `og_auto`. `sg` ist der neueste per `rolling_median()`
   (5 Werte) geglättete Wert, `abv` daraus (`gravity.abv()`). Nur Anzeige, die Weiterleitung bleibt unkorrigiert.
-  Änderungen an Suden/Auswahl senden `reload` mit der neuen Sud-Liste.
+  Änderungen an Suden/Auswahl und gelöschte Datensätze (`DELETE /api/readings/{id}`, `/api/selection/delete`) senden
+  `reload` mit der neuen Sud-Liste; alle Dashboards laden dann Datensätze und Sud-Werte neu.
 - **Retention**: nach jedem Ingest werden Readings ohne Sud gelöscht, die älter als `RETENTION_DAYS` sind.
 
 ## Datenbank

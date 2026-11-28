@@ -224,6 +224,10 @@ class Database:
         with self._lock, self._conn:
             return self._conn.execute(f"UPDATE readings SET batch_id = ? {where}", (batch_id, *params)).rowcount
 
+    def delete_reading(self, reading_id: int) -> int:
+        with self._lock, self._conn:
+            return self._conn.execute("DELETE FROM readings WHERE id = ?", (reading_id,)).rowcount
+
     def delete_readings(self, *, since: float | None = None, until: float | None = None,
                         device: str | None = None, view: View = VIEW_ACTIVE) -> int:
         where, params = self._where(since, until, device, view)
