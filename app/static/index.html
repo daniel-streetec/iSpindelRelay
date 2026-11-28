@@ -22,7 +22,9 @@
   --warning: #fab219;
   --warning-ink: #9a6a00;   /* warning icons/bands on light surfaces (>= 3:1) */
   --serious: #ec835a;
+  --serious-ink: #c4562c;   /* serious icons on light surfaces (>= 3:1); --serious stays for areas */
   --critical: #d03b3b;
+  --on-critical: #fcfcfb;   /* text on a --critical background */
   --mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
 }
 @media (prefers-color-scheme: dark) {
@@ -37,6 +39,9 @@
     --text-3: #8f8e86;
     --input-border: #6e6d68;
     --warning-ink: #fab219;
+    --serious-ink: #ec835a;
+    --critical: #ef6b6b;     /* >= 4.5:1 on the dark surface */
+    --on-critical: #111110;
     --series: #3987e5;
     --gap: rgba(230, 103, 103, 0.14);
   }
@@ -52,6 +57,9 @@
   --text-3: #8f8e86;
   --input-border: #6e6d68;
   --warning-ink: #fab219;
+  --serious-ink: #ec835a;
+  --critical: #ef6b6b;     /* >= 4.5:1 on the dark surface */
+  --on-critical: #111110;
   --series: #3987e5;
   --gap: rgba(230, 103, 103, 0.14);
 }
@@ -159,7 +167,7 @@ input[aria-invalid="true"] { border-color: var(--critical) !important; }
   border: 1px solid var(--critical); border-radius: 8px; background: color-mix(in srgb, var(--critical) 6%, transparent); }
 .confirm input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--input-border); border-radius: 6px; padding: 3px 6px; }
 button.danger { color: var(--critical); }
-button.danger[data-armed] { background: var(--critical); color: var(--surface); border-color: var(--critical); }
+button.danger[data-armed] { background: var(--critical); color: var(--on-critical); border-color: var(--critical); }
 .actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .actions button { padding: 2px 8px; font-size: 12px; }
 .menu { position: relative; }
@@ -590,7 +598,7 @@ function renderGravityColumns() {
 const BANDS = [
   { min: -67,  label: "gut",      color: "var(--good)" },
   { min: -75,  label: "ok",       color: "var(--warning-ink)" },
-  { min: -85,  label: "schwach",  color: "var(--serious)" },
+  { min: -85,  label: "schwach",  color: "var(--serious)", ink: "var(--serious-ink)" },
   { min: -999, label: "kritisch", color: "var(--critical)" },
 ];
 
@@ -661,7 +669,7 @@ function rssiBadge(rssi) {
   if (rssi == null) return '<span class="muted">–</span>';
   const b = band(rssi);
   const kind = b.label === "gut" ? "good" : b.label === "kritisch" ? "bad" : "warn";
-  return statusBadge(kind, b.color, b.label);
+  return statusBadge(kind, b.ink ?? b.color, b.label);
 }
 function fwdBadge(r, short = false) {
   switch (r.fwd_status) {
@@ -879,7 +887,7 @@ function renderTiles() {
     const missed = expected - received;
     $("tLoss").innerHTML = `${fmtNum(received / expected * 100, 1)} <small>%</small>`;
     $("tLossSub").innerHTML = missed
-      ? statusBadge("warn", "var(--serious)", `${missed} verpasst in ${gaps.length} Lücke${gaps.length === 1 ? "" : "n"}`)
+      ? statusBadge("warn", "var(--serious-ink)", `${missed} verpasst in ${gaps.length} Lücke${gaps.length === 1 ? "" : "n"}`)
       : statusBadge("good", "var(--good)", "keine Lücken");
   } else {
     $("tLoss").textContent = "–";
