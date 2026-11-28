@@ -519,6 +519,7 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
         <button data-m="angle">Winkel</button>
         <button data-m="battery">Batterie</button>
       </div>
+      <div class="seg" role="group" aria-label="Glättung"><button type="button" id="smooth" title="gleitender Median über 5 Messwerte (wie Stammwürze und aktueller Wert); die Rohdaten bleiben blass sichtbar">geglättet</button></div>
       <span class="hint" id="chartHint">Lücken = ausgebliebene Sendungen (Intervall × 1,5 überschritten)</span>
       <span id="chartLimit" hidden></span>
       <span class="hint zoom-note" id="chartZoom" hidden><span id="chartZoomText"></span> <button type="button" class="link" id="chartZoomReset"></button>
@@ -739,6 +740,7 @@ const SUD = "sud";         // period "Sud" (the running brew) instead of a numbe
 const state = {
   hours: loadPref("hours", SUD),   // a number of hours (0 = all) or SUD
   metrics: loadMetrics(),   // chart metrics in the order they were switched on; the first one gets the left axis
+  smooth: loadPref("smooth", true) !== false,   // chart: smoothed line over the faded raw data
   device: loadPref("device", ""),
   view: loadPref("view", "active"),
   devices: [],
@@ -1432,6 +1434,10 @@ function stepDigits(step) {
 
 let chartGeom = null;
 
+// Trailing median over up to SMOOTH values, like the server's rolling_median (which needs a full window).
+const SMOOTH = 5;
+const smoothed = (vals) => vals.map((_, i) => median(vals.slice(Math.max(0, i - SMOOTH + 1), i + 1)));
+
 // Metric toggles: pressed = shown. A metric that needs a third unit is unavailable while two units are shown
 // (aria-disabled instead of disabled, so the title still explains why).
 function renderMetricButtons() {
@@ -1537,7 +1543,13 @@ function renderChart() {
     return { key, left: i === 0, color: members[0].color, ticks, label: (v) => fmtNum(v, digits),
       y: (v) => m.t + (hi - v) / (hi - lo) * ih, lo, hi };
   });
-  for (const s of series) s.y = axes.find((a) => a.key === METRICS[s.k].axis).y;
+  for (const s of series) {
+    s.y = axes.find((a) => a.key === METRICS[s.k].axis).y;
+    if (state.smooth) {   // by reading id, for the line and the tooltip
+      const vals = smoothed(s.points.map((p) => metricValue(p, s.k)));
+      s.smooth = new Map(s.points.map((p, i) => [p.id, vals[i]]));
+    }
+  }
   // Room for the right axis labels (about 6.6 px per character at 11–12 px).
   if (axes[1]) m.r = 14 + Math.max(...axes[1].ticks.map((v) => axes[1].label(v).length)) * 6.6;
   const iw = W - m.l - m.r;
@@ -1597,11 +1609,13 @@ function renderChart() {
   const gapStarts = new Set(gaps.map((gp) => gp.from));
   // The line breaks at every gap, the area below it only at the drawn outage bands (else it would be striped).
   const bandStarts = new Set(bands.map((gp) => gp.from));
-  const split = (s, starts) => {
+  // Line segments between gaps; value: the raw or the smoothed value of a point.
+  const raw = (s, p) => metricValue(p, s.k), smooth = (s, p) => s.smooth.get(p.id);
+  const split = (s, starts, value = state.smooth ? smooth : raw) => {
     const segs = [];
     s.points.forEach((p, i) => {
       if (i === 0 || starts.has(s.points[i - 1].received_at)) segs.push([]);
-      segs[segs.length - 1].push([x(p.received_at).toFixed(1), s.y(metricValue(p, s.k)).toFixed(1)]);
+      segs[segs.length - 1].push([x(p.received_at).toFixed(1), s.y(value(s, p)).toFixed(1)]);
     });
     return segs;
   };
@@ -1613,13 +1627,16 @@ function renderChart() {
   }
   // Isolated points (between two gaps) would be invisible as a line - always draw markers when sparse.
   // The first curve is drawn last, so it stays on top.
+  // Smoothed: the raw data as a thin, faded line (and dots) below the smoothed line in full color.
+  const path = (s, value) => split(s, gapStarts, value).map((seg) => "M" + seg.join("L")).join("");
+  const faded = state.smooth ? { "stroke-opacity": .35, "fill-opacity": .35 } : {};
   for (const s of [...series].reverse()) {
-    const line = split(s, gapStarts).map((seg) => "M" + seg.join("L")).join("");
-    svg("path", { d: line, fill: "none", stroke: s.color, "stroke-width": 2.25, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
+    if (state.smooth) svg("path", { d: path(s, raw), fill: "none", stroke: s.color, "stroke-width": 1.25, "stroke-opacity": .35, "stroke-linejoin": "round" }, g);
+    svg("path", { d: path(s), fill: "none", stroke: s.color, "stroke-width": 2.25, "stroke-linejoin": "round", "stroke-linecap": "round" }, g);
     const showDots = s.points.length <= 150;
     s.points.forEach((p, i) => {
       const isolated = (i === 0 || gapStarts.has(s.points[i - 1].received_at)) && (i === s.points.length - 1 || gapStarts.has(p.received_at));
-      if (showDots || isolated) svg("circle", { cx: x(p.received_at), cy: s.y(metricValue(p, s.k)), r: 3, fill: s.color, stroke: "var(--surface)", "stroke-width": 1.5 }, g);
+      if (showDots || isolated) svg("circle", { cx: x(p.received_at), cy: s.y(raw(s, p)), r: state.smooth ? 2.5 : 3, fill: s.color, stroke: "var(--surface)", "stroke-width": 1.5, ...faded }, g);
     });
   }
 
@@ -1694,7 +1711,12 @@ function onChartMove(ev) {
     battery: `Batterie <b>${fmtUnit(p.battery, 2, "V")}</b>`,
   };
   const swatch = (k) => series.length > 1 ? `<i class="sw" style="background:${METRICS[k].color}"></i>` : "";
-  const lead = state.metrics.filter((k) => lines[k]).map((k) => `<div class="lead">${swatch(k)}${lines[k]}</div>`);
+  // Smoothed: the raw value stays the main one, the smoothed one follows muted.
+  const smoothText = (k) => {
+    const v = series.find((s) => s.k === k)?.smooth?.get(p.id);
+    return v == null || p[k] == null ? "" : ` <span class="muted">· geglättet ${fmtNum(v, metricDigits(k))} ${metricUnit(k, p)}</span>`;
+  };
+  const lead = state.metrics.filter((k) => lines[k]).map((k) => `<div class="lead">${swatch(k)}${lines[k]}${smoothText(k)}</div>`);
   const rest = Object.keys(lines).filter((k) => !state.metrics.includes(k) && lines[k]).map((k) => lines[k]);
   tip.innerHTML =
     `<div class="t">${fmtTime(p.received_at)}</div>` + lead.join("") +
@@ -2434,6 +2456,11 @@ $("metric").addEventListener("click", (ev) => {
 $("tGravBrew").addEventListener("click", (ev) => {
   const b = ev.target.closest("[data-og-edit]"); if (b) openOgEditor(Number(b.dataset.ogEdit));
 });
+$("smooth").addEventListener("click", () => {
+  state.smooth = !state.smooth; savePref("smooth", state.smooth);
+  $("smooth").setAttribute("aria-pressed", String(state.smooth));
+  renderChart();
+});
 $("dispUnit").addEventListener("click", (ev) => {
   const b = ev.target.closest("button"); if (b) setDisplayUnit(b.dataset.u);
 });
@@ -2552,6 +2579,7 @@ setInterval(() => {   // keep the time window sliding
 
 (async function init() {
   setPressed("range", "h", rangeKey());
+  $("smooth").setAttribute("aria-pressed", String(state.smooth));
   renderMetricButtons();
   try {
     await reloadAll();

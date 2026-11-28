@@ -158,6 +158,10 @@ teilen sich eine Achse); eine dritte Einheit ist so lange gesperrt. Jede Kurve h
 Achsenbeschriftung ist in der Farbe ihrer Kurve, der Tooltip zeigt alle gewählten Werte. Die Auswahl merkt sich der
 Browser.
 
+**geglättet** (Standard an, merkt sich der Browser): Jede Kurve wird als gleitender Median über 5 Messwerte (wie
+beim aktuellen Wert der Kachel) in voller Farbe gezeichnet, die Rohdaten bleiben als dünne, blasse Linie darunter
+sichtbar. Der Tooltip zeigt den Rohwert und daneben gedämpft den geglätteten. Aus = nur Rohdaten.
+
 **Tabelle**: die neuesten 25 Datensätze, „weitere 100 anzeigen“ lädt nach (bis 1 000, alles per **CSV-Export**).
 Ein Klick auf eine Zeile zeigt Roh-JSON, gesendeten Body und Antwort von Grainfather, dazu **Messpunkt löschen**
 (zweiter Klick bestätigt). Übersprungene Sendungen erscheinen als „–“ (Grund im Tooltip). Gelöschte Messpunkte

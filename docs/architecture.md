@@ -91,7 +91,7 @@ Das Script ist in markierte Abschnitte (`// ---------- … ----------`) geteilt:
 | devices, brews and readings | Geräte, Sude, Ansicht/Zeitraum, `loadReadings()` (nur die neueste Anfrage gewinnt), Lückenerkennung |
 | status tiles | die vier Kacheln, Gärtrend, SW/sVG/Alkohol, Anzeige-Einheit SG/°P |
 | Grainfather forwarding | Statuszeile, Schalter, Intervall, „Jetzt senden“ |
-| chart | Kurven-Umschalter, SVG-Diagramm mit bis zu zwei y-Achsen (eine je Einheit), Lücken, Tooltip, Zoom |
+| chart | Kurven-Umschalter, SVG-Diagramm mit bis zu zwei y-Achsen (eine je Einheit), Glättung (`smoothed()`, Median über 5 wie `rolling_median`), Lücken, Tooltip, Zoom, „Ausschnitt löschen“ |
 | data table | Tabellenzeilen, Detailzeilen |
 | gravity correction / calibration | Quelle, Einheit, Formel mit Vorschau, Kalibrierpunkte |
 | brews (Sude) & archive | Sud-Liste, Auswahl zuordnen/löschen |
