@@ -133,6 +133,16 @@ SG_RANGE = (0.95, 1.2)
 PLATO_RANGE = (0.0, 40.0)
 
 
+def check_gravity(value: float, unit: str, what: str) -> float:
+    """Raise a German validation message if a typed-in gravity is implausible; return it as SG."""
+    lo, hi = SG_RANGE if unit == "SG" else PLATO_RANGE
+    if not lo <= value <= hi:
+        label = "SG" if unit == "SG" else "°P"
+        de = lambda v: f"{v:g}".replace(".", ",")  # noqa: E731 - German decimal comma for the UI
+        raise ValueError(f"{what} {de(value)} {label} liegt außerhalb von {de(lo)}–{de(hi)} {label}")
+    return plato_to_sg(value) if unit == "P" else value
+
+
 class CalibrationPoint(BaseModel):
     tilt: float = Field(ge=0, le=90)
     value: float                              # reference reading (hydrometer / refractometer)
@@ -141,15 +151,11 @@ class CalibrationPoint(BaseModel):
 
     @model_validator(mode="after")
     def plausible_value(self) -> "CalibrationPoint":
-        lo, hi = SG_RANGE if self.unit == "SG" else PLATO_RANGE
-        if not lo <= self.value <= hi:
-            unit = "SG" if self.unit == "SG" else "°P"
-            de = lambda v: f"{v:g}".replace(".", ",")  # noqa: E731 - German decimal comma for the UI
-            raise ValueError(f"Referenzwert {de(self.value)} {unit} liegt außerhalb von {de(lo)}–{de(hi)} {unit}")
+        check_gravity(self.value, self.unit, "Referenzwert")
         return self
 
     def sg(self) -> float:
-        return plato_to_sg(self.value) if self.unit == "P" else self.value
+        return check_gravity(self.value, self.unit, "Referenzwert")
 
 
 class Calibration(BaseModel):
@@ -191,6 +197,18 @@ class BatchUpdate(BaseModel):
     name: BrewName | None = None
     archived: bool | None = None
     current: bool | None = None
+    og_mode: Literal["auto", "manual"] | None = None
+    og: float | None = None                  # manual original gravity, in og_unit (stored as SG)
+    og_unit: Literal["SG", "P"] = "SG"
+
+    @model_validator(mode="after")
+    def plausible_og(self) -> "BatchUpdate":
+        if self.og is not None:
+            check_gravity(self.og, self.og_unit, "Stammwürze")
+        return self
+
+    def og_sg(self) -> float | None:
+        return None if self.og is None else check_gravity(self.og, self.og_unit, "Stammwürze")
 
 
 class ForwardNow(BaseModel):
@@ -440,8 +458,10 @@ def create_app(settings: Settings | None = None,
 
     @app.patch("/api/batches/{batch_id}")
     async def update_batch(batch_id: int, req: BatchUpdate) -> dict:
-        get_batch(batch_id)
-        db.update_batch(batch_id, name=req.name, archived=req.archived)
+        batch = get_batch(batch_id)
+        if req.og_mode == "manual" and req.og is None and batch["og_manual"] is None:
+            raise HTTPException(422, "Bitte eine Stammwürze eingeben")
+        db.update_batch(batch_id, name=req.name, archived=req.archived, og_mode=req.og_mode, og_manual=req.og_sg())
         if req.current is True:
             db.update_batch(batch_id, archived=False)
             set_current_batch(batch_id)

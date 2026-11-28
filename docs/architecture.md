@@ -46,9 +46,10 @@ Broker ──SSE /api/events──▶ Dashboard (patcht seinen Zustand, lädt be
   Formel wird erst mit „Speichern“ aktiv.
 - **Sude**: `settings.current_batch_id` ist der laufende Sud, neue benannte Readings bekommen dessen `batch_id`.
   Archivierte Sude sind in der Ansicht `active` ausgeblendet. `/api/batches` liefert je Sud `og`, `sg` und `abv`:
-  alle Werte des Sudes werden mit `temp_correct()` auf 20 °C korrigiert und per `rolling_median()` (5 Werte)
-  geglättet; `og` ist das Maximum, `sg` der neueste Wert, `abv` daraus (`gravity.abv()`). Nur Anzeige, die
-  Weiterleitung bleibt unkorrigiert.
+  alle Werte des Sudes werden mit `temp_correct()` auf 20 °C korrigiert. `og_auto` ist der Median der ersten
+  `OG_WINDOW` (2 h) ab dem ersten Wert (`og_preliminary`, solange es noch keinen späteren Wert gibt); `og` ist bei
+  `og_mode = manual` der eingegebene `og_manual`, sonst `og_auto`. `sg` ist der neueste per `rolling_median()`
+  (5 Werte) geglättete Wert, `abv` daraus (`gravity.abv()`). Nur Anzeige, die Weiterleitung bleibt unkorrigiert.
   Änderungen an Suden/Auswahl senden `reload` mit der neuen Sud-Liste.
 - **Retention**: nach jedem Ingest werden Readings ohne Sud gelöscht, die älter als `RETENTION_DAYS` sind.
 
@@ -60,12 +61,12 @@ readings   id, received_at, remote_addr, path, raw,
            gravity (iSpindel), gravity_corr (verwendet), interval, rssi,
            fwd_status (pending|ok|error|skipped|disabled), fwd_http, fwd_ms, fwd_response, fwd_at, fwd_payload,
            batch_id → batches.id (NULL = ohne Sud)
-batches    id, name, created_at, archived
+batches    id, name, created_at, archived, og_mode (NULL|auto|manual), og_manual (SG)
 settings   key, value   (forward_enabled, forward_min_interval, gravity_mode, gravity_formula,
                          grainfather_unit, display_unit, calibration_points (JSON), current_batch_id)
 ```
 
-Neue Spalten kommen über `MIGRATIONS` in `db.py` (`ALTER TABLE` beim Start). Einstellungen aus dem Dashboard liegen in
+Neue Spalten kommen über `MIGRATIONS` bzw. `BATCH_MIGRATIONS` in `db.py` (`ALTER TABLE` beim Start). Einstellungen aus dem Dashboard liegen in
 `settings` und gewinnen gegen die Umgebungsvariablen.
 
 ## API

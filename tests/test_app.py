@@ -480,15 +480,60 @@ def test_batches_report_gravity_and_abv(client):
     batch_id = client.post("/api/batches", json={"name": "IPA", "current": True}).json()["batch_id"]
     for ts in range(4):
         post_at(client, 1000 + ts, gravity=1.050, temperature=20.0)
-    assert client.get("/api/batches").json()["batches"][0]["og"] is None            # fewer than 5 readings
+    batch = client.get("/api/batches").json()["batches"][0]
+    assert batch["og"] == pytest.approx(1.050) and batch["og_preliminary"]         # still inside the first 2 h
+    assert batch["sg"] is None and batch["abv"] is None                           # fewer than 5 readings
     gravities = [1.050, 1.090, 1.048, 1.030, 1.020, 1.012, 1.010, 1.010, 1.010]  # 1.090: spike
     for i, g in enumerate(gravities):
-        post_at(client, 2000 + i, gravity=g, temperature=20.0)
-    post_at(client, 3000, angle=30, temperature=None)                            # no gravity: ignored
+        post_at(client, 9000 + i * 900, gravity=g, temperature=20.0)
+    post_at(client, 20000, angle=30, temperature=None)                           # no gravity: ignored
     batch = client.get("/api/batches").json()["batches"][0]
-    assert batch["id"] == batch_id
+    assert batch["id"] == batch_id and batch["og_mode"] == "auto" and not batch["og_preliminary"]
     assert batch["og"] == pytest.approx(1.050) and batch["sg"] == pytest.approx(1.010)
     assert batch["abv"] == pytest.approx(abv(1.050, 1.010))
+
+
+def test_auto_original_gravity_ignores_a_later_rise(client):
+    client.post("/api/batches", json={"name": "IPA", "current": True})
+    for i, g in enumerate([1.049, 1.050, 1.050, 1.051, 1.050, 1.050, 1.050, 1.051, 1.050]):   # first 2 h
+        post_at(client, 1000 + i * 900, gravity=g, temperature=20.0)
+    for i in range(10):                                                          # krausen lifts the iSpindel
+        post_at(client, 10000 + i * 900, gravity=1.053, temperature=20.0)
+    batch = client.get("/api/batches").json()["batches"][0]
+    assert batch["og"] == pytest.approx(1.050) and batch["og_auto"] == pytest.approx(1.050)
+    assert batch["sg"] == pytest.approx(1.053) and batch["abv"] == 0
+
+
+def test_manual_original_gravity(client):
+    batch_id = client.post("/api/batches", json={"name": "IPA", "current": True}).json()["batch_id"]
+    url = f"/api/batches/{batch_id}"
+    for i in range(10):
+        post_at(client, 1000 + i * 900, gravity=1.050 - i * 0.002, temperature=20.0)
+    assert client.patch(url, json={"og_mode": "manual"}).status_code == 422     # no value yet
+    assert client.patch(url, json={"og_mode": "manual", "og": 1.3}).status_code == 422
+    resp = client.patch(url, json={"og_mode": "manual", "og": 41, "og_unit": "P"})
+    assert resp.status_code == 422 and "Stammwürze 41 °P liegt außerhalb" in resp.text
+    batch = client.patch(url, json={"og_mode": "manual", "og": 13.0, "og_unit": "P"}).json()["batches"][0]
+    assert batch["og_mode"] == "manual" and batch["og"] == pytest.approx(plato_to_sg(13.0))
+    assert batch["og_manual"] == pytest.approx(plato_to_sg(13.0))
+    assert batch["abv"] == pytest.approx(abv(plato_to_sg(13.0), batch["sg"]))
+    batch = client.patch(url, json={"og_mode": "auto"}).json()["batches"][0]   # the manual value is kept
+    assert batch["og"] == pytest.approx(batch["og_auto"]) and batch["og_manual"] == pytest.approx(plato_to_sg(13.0))
+    assert client.patch(url, json={"og_mode": "manual"}).json()["batches"][0]["og"] == pytest.approx(plato_to_sg(13.0))
+
+
+def test_batches_table_migration(tmp_path):
+    conn = sqlite3.connect(tmp_path / "test.db")
+    conn.execute("CREATE TABLE batches (id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL, "
+                 "created_at REAL NOT NULL, archived INTEGER NOT NULL DEFAULT 0)")
+    conn.execute("INSERT INTO batches (name, created_at) VALUES ('alt', 1)")
+    conn.commit()
+    conn.close()
+    with make_client(tmp_path) as client:
+        batch = client.get("/api/batches").json()["batches"][0]
+        assert batch["og_mode"] == "auto" and batch["og"] is None
+        client.patch(f"/api/batches/{batch['id']}", json={"og_mode": "manual", "og": 1.048})
+        assert client.get("/api/batches").json()["batches"][0]["og"] == pytest.approx(1.048)
 
 
 def test_batch_gravity_is_temperature_corrected(client):

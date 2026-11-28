@@ -126,10 +126,14 @@ Polynom 1. bis 3. Grades (kleinste Quadrate) und zeigt, wie gut es passt („pas
   von der Einheit, die Grainfather bekommt. Dazu, ob die Gärung noch läuft: Änderung in 24 h bzw. „stabil seit …“
   (mindestens 24 h weniger als 0,001 SG Bewegung). Trend und „stabil“ beziehen sich auf den gewählten Zeitraum.
 - Für den Sud des neuesten Messwerts: **SW** (Stammwürze), scheinbarer Vergärungsgrad und **≈ % vol** (geschätzter
-  Alkohol). Grundlage sind alle Werte des Sudes, temperaturkorrigiert auf 20 °C (Standard-Hydrometer-Korrektur;
-  ohne Temperatur unkorrigiert) und mit einem gleitenden Median über 5 Messwerte geglättet. SW ist der höchste
-  geglättete Wert, „aktuell“ der neueste; Alkohol = 76,08 · (SW − SG) / (1,775 − SW) · SG / 0,794. An Grainfather
-  geht weiterhin der unkorrigierte Wert. In einer archivierten Sud-Ansicht: Werte am Sud-Ende.
+  Alkohol). Alle Werte sind temperaturkorrigiert auf 20 °C (Standard-Hydrometer-Korrektur; ohne Temperatur
+  unkorrigiert). SW ist je Sud wählbar (Klick auf „SW“ oder Sud-Menü „⋯“ → *Stammwürze …*):
+  **automatisch** (Standard) = Median der Werte aus den ersten 2 h des Sudes – spätere Werte zählen nicht, weil
+  CO₂-Bläschen und Kräusen die iSpindel zu Gärbeginn anheben; solange der Sud noch keine 2 h Daten hat, steht
+  „vorläufig“ dabei. **manuell** = gemessener Wert (Refraktometer, Spindel), eingegeben in der Anzeige-Einheit
+  (0,950–1,200 SG bzw. 0–40 °P). „Aktuell“ ist der neueste, mit einem gleitenden Median über 5 Messwerte geglättete
+  Wert; Alkohol = 76,08 · (SW − SG) / (1,775 − SW) · SG / 0,794. An Grainfather geht weiterhin der unkorrigierte
+  Wert. In einer archivierten Sud-Ansicht: Werte am Sud-Ende.
 - **Letzter Empfang**, wann der nächste fällig bzw. wie lange er überfällig ist, und **RSSI aktuell** (gut ≥ −67,
   ok ≥ −75, schwach ≥ −85, darunter kritisch). Beides gilt unabhängig vom Zeitraum; ein Datensatz mit fehlenden
   Feldern überschreibt nicht den zuletzt bekannten RSSI bzw. das Intervall.
@@ -220,7 +224,7 @@ Hinweise für automatisierte Tests (Testserver, Fake-Device, UI-Prüfung) stehen
 | `GET`/`PUT` | `/api/gravity/calibration` | Kalibrierpunkte |
 | `POST` | `/api/gravity/fit` | Polynom durch Kalibrierpunkte |
 | `GET`/`POST` | `/api/batches` | Sude auflisten / anlegen |
-| `PATCH`/`DELETE` | `/api/batches/{id}` | umbenennen, archivieren, laufend setzen / löschen (`?with_readings=true`) |
+| `PATCH`/`DELETE` | `/api/batches/{id}` | umbenennen, archivieren, laufend setzen, Stammwürze (`og_mode` = `auto`/`manual`, `og` + `og_unit` = `SG`/`P`) / löschen (`?with_readings=true`) |
 | `POST` | `/api/selection/count`, `/assign`, `/delete` | Auswahl (Zeitraum, Gerät, Ansicht) zählen, einem Sud zuordnen, löschen |
 | `GET` | `/api/events` | Server-Sent Events (`reading`, `update`, `settings`, `reload`, `resync`, `ping`) |
 | `GET` | `/healthz` | Healthcheck |

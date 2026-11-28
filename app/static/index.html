@@ -275,6 +275,8 @@ details.more { margin-top: var(--sp-2); }
 .batch-name .status { font-weight: 400; }
 .batch-meta { grid-column: 1; color: var(--text-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
 .batch-item .actions { grid-column: 2; grid-row: 1 / span 2; justify-content: flex-end; }
+.og-form { grid-column: 1 / -1; margin: var(--sp-2) 0 0; }
+.og-form .hint { flex-basis: 100%; }
 .new-batch { display: contents; }
 details.tools { margin-top: var(--sp-3); }
 details.tools[open] > summary { margin-bottom: var(--sp-3); }
@@ -873,6 +875,16 @@ function confirmed(btn, question) {
   setTimeout(() => { if (btn.dataset.armed) disarm(); }, 4000);
   return false;
 }
+// Typed-in gravity (calibration reference, original gravity): same ranges as the server (SG 0.95-1.2, °P 0-40);
+// typical slips get a hint. Returns the message, or "" if the value is fine.
+function gravityInputError(text, unit, what) {
+  const value = Number(text);
+  return text === "" ? `${what} eingeben`
+    : unit === "SG" && value >= 950 && value <= 1200 ? `SG mit Komma eingeben, z. B. ${fmtNum(value / 1000, 3)}`
+    : unit === "SG" && value >= 0 && value <= 40 && !(value >= 0.95 && value <= 1.2) ? "SG zwischen 0,950 und 1,200 – meintest du °P?"
+    : unit === "SG" && !(value >= 0.95 && value <= 1.2) ? "SG zwischen 0,950 und 1,200 eingeben"
+    : unit === "P" && !(value >= 0 && value <= 40) ? "°P zwischen 0 und 40 eingeben" : "";
+}
 function setPressed(groupId, attr, value) {
   for (const b of $(groupId).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset[attr] === String(value)));
 }
@@ -1200,18 +1212,45 @@ function gravityTrend() {
 }
 
 // Original gravity (SW), apparent attenuation (sVG) and estimated alcohol of the brew the newest reading belongs
-// to. Computed by the server over the whole brew: highest and newest smoothed value, corrected to 20 °C.
+// to. Computed by the server, corrected to 20 °C: SW is entered by hand or the median of the brew's first 2 h,
+// "now" the newest smoothed value. A click on SW opens its editor in the brew list.
+const fmtOg = (sg) => gravUnit().p ? `${fmtNum(sgToPlato(sg), 1)} °P` : fmtNum(sg, 3);
+const ogHow = (b) => b.og_mode === "manual" ? "gemessen (von Hand eingetragen)"
+  : `automatisch (Median der ersten 2 h${b.og_preliminary ? ", vorläufig: noch keine 2 h Daten" : ""})`;
 function brewGravity() {
   const last = state.readings.findLast((r) => gravOf(r) != null);
   const brew = state.batches.find((b) => b.id === (batchView() ? state.view : last?.batch_id));
   if (!brew?.og) return "";
   const corr = "temperaturkorrigiert auf 20 °C";
-  const att = (brew.og - brew.sg) / (brew.og - 1) * 100;
-  return [
-    `<span class="nw" title="Stammwürze: höchster geglätteter Wert von „${esc(brew.name)}“, ${corr}">SW ${gravUnit().p ? `${fmtNum(sgToPlato(brew.og), 1)} °P` : fmtNum(brew.og, 3)}</span>`,
-    `<span class="nw" title="scheinbarer Vergärungsgrad (sVG), ${corr}">${fmtNum(Math.max(0, att), 0)} % vergoren</span>`,
-    `<span class="nw" title="Alkohol geschätzt aus höchstem und aktuellem Wert, ${corr}">≈ ${fmtNum(brew.abv, 1)} % vol</span>`,
-  ].join(" · ");
+  const tentative = brew.og_mode !== "manual" && brew.og_preliminary;
+  const parts = [`<button type="button" class="link nw" data-og-edit="${brew.id}" title="Stammwürze von „${esc(brew.name)}“: ${ogHow(brew)}, ${corr} – klicken zum Ändern">` +
+    `SW ${fmtOg(brew.og)}${tentative ? ' <span class="muted">vorläufig</span>' : ""}</button>`];
+  if (brew.sg != null) {
+    const att = brew.og > 1 ? (brew.og - brew.sg) / (brew.og - 1) * 100 : 0;
+    parts.push(`<span class="nw" title="scheinbarer Vergärungsgrad (sVG), ${corr}">${fmtNum(Math.max(0, att), 0)} % vergoren</span>`,
+      `<span class="nw" title="Alkohol geschätzt aus Stammwürze und aktuellem Wert, ${corr}">≈ ${fmtNum(brew.abv, 1)} % vol</span>`);
+  }
+  return parts.join(" · ");
+}
+
+// Live readings change the brew's current value (and a preliminary SW): fetch the brew gravities again and patch
+// them in, without re-rendering the brew list (an open editor or menu stays).
+const BREW_GRAVITY = ["og", "og_auto", "og_preliminary", "sg", "abv"];
+let brewGravityTimer = null;
+function refreshBrewGravity() {
+  clearTimeout(brewGravityTimer);
+  brewGravityTimer = setTimeout(async () => {
+    try {
+      const data = await getJSON("/api/batches");
+      for (const fresh of data.batches) {
+        const b = state.batches.find((x) => x.id === fresh.id);
+        if (!b) continue;
+        for (const f of BREW_GRAVITY) b[f] = fresh[f];
+        updateBatchRow(b);
+      }
+      renderMeasure();
+    } catch (err) { console.error(err); }
+  }, 1000);
 }
 
 // Display unit (SG/°P) for the whole dashboard: stored on the server so phone and desktop agree.
@@ -1768,6 +1807,7 @@ function renderGravity() {
   setGravMode(pendingFormula ? "formula" : c.gravity_mode ?? "device");
   renderGravSummary();
   renderMeasure();   // display unit and formula affect the tile
+  for (const b of state.batches) updateBatchRow(b);   // SW in the brew list
   if (state.readings.length || $("rows").childElementCount) { renderGravityColumns(); renderChart(); renderTable(); }
   updateGravityInfo();
 }
@@ -1977,12 +2017,13 @@ function renderBatches() {
     const status = b.id === state.currentBatch ? statusBadge("good", "var(--good)", "läuft")
       : b.archived ? `<span title="in der Ansicht „Aktuell“ ausgeblendet, über das Ansicht-Menü abrufbar">${statusBadge("wait", "var(--text-3)", "archiviert")}</span>` : "";
     return `<li class="batch-item" data-batch="${b.id}"><div class="batch-name"><span data-cell="name">${esc(b.name)}</span>${status}</div>` +
-      `<div class="batch-meta"><span data-cell="span">${batchSpan(b)}</span> · <span data-cell="count">${batchCount(b)}</span></div>` +
+      `<div class="batch-meta"><span data-cell="span">${batchSpan(b)}</span> · <span data-cell="count">${batchCount(b)}</span><span data-cell="og">${batchOg(b)}</span></div>` +
       `<div class="actions"><button data-act="show">anzeigen</button>` +
       `<details class="menu"><summary aria-label="weitere Aktionen für „${esc(b.name)}“" title="weitere Aktionen">⋯</summary><div class="actions">` +
       (b.id === state.currentBatch ? "" : `<button data-act="current">als laufenden Sud setzen</button>`) +
       (b.archived ? `<button data-act="restore">wiederherstellen</button>` : `<button data-act="archive">archivieren</button>`) +
       `<button data-act="rename">umbenennen</button>` +
+      `<button data-act="og">Stammwürze …</button>` +
       `<button data-act="dissolve" class="danger" title="Sud löschen, Datensätze bleiben ohne Zuordnung erhalten">auflösen (Daten bleiben)</button>` +
       `<button data-act="purge" class="danger" title="Sud und alle seine Datensätze endgültig löschen">mit Daten löschen</button>` +
       `</div></details></div></li>`;
@@ -1993,6 +2034,7 @@ function renderBatches() {
 const viewLabel = (b) => `${b.name} (${b.count.toLocaleString("de-DE")})${b.archived ? " · archiviert" : ""}`;
 const batchSpan = (b) => b.first ? `${fmtDate(b.first)} – ${fmtDate(b.last)}` : "noch keine Daten";
 const batchCount = (b) => `${b.count.toLocaleString("de-DE")} Datensätze`;
+const batchOg = (b) => b.og == null ? "" : ` · SW ${fmtOg(b.og)} ${b.og_mode === "manual" ? "(gemessen)" : b.og_preliminary ? "(automatisch, vorläufig)" : "(automatisch)"}`;
 
 // Live update of one brew: only the counter/period cells and labels change, so a running
 // rename, an armed delete button or an open dropdown is left alone.
@@ -2001,9 +2043,62 @@ function updateBatchRow(b) {
   if (li) {
     li.querySelector('[data-cell="span"]').textContent = batchSpan(b);
     li.querySelector('[data-cell="count"]').textContent = batchCount(b);
+    li.querySelector('[data-cell="og"]').textContent = batchOg(b);
   }
   const opt = [...$("view").options].find((o) => o.value === String(b.id));
   if (opt) opt.textContent = viewLabel(b);
+}
+
+// Original gravity editor below a brew: automatic (median of the first 2 h) or a measured value in the display unit.
+function openOgEditor(id) {
+  const li = document.querySelector(`#batchRows [data-batch="${id}"]`), b = state.batches.find((x) => x.id === id);
+  if (!li || !b) return;
+  document.querySelector("#batchRows .og-form")?.remove();
+  li.querySelector("details.menu").open = false;
+  const unit = gravUnit().p ? "°P" : "SG";
+  const toInput = (sg) => sg == null ? "" : gravUnit().p ? sgToPlato(sg).toFixed(1) : sg.toFixed(3);
+  li.insertAdjacentHTML("beforeend", `<form class="og-form batch-row" novalidate>` +
+    `<b>Stammwürze</b><div class="seg" role="group" aria-label="Stammwürze bestimmen">` +
+    `<button type="button" data-ogmode="auto">automatisch</button><button type="button" data-ogmode="manual">manuell</button></div>` +
+    `<input type="number" step="any" id="ogValue" aria-label="Stammwürze in ${unit}" aria-describedby="ogValueErr" style="width:100px"> <span>${unit}</span>` +
+    `<button type="submit">Speichern</button><button type="button" data-ogcancel>Abbrechen</button>` +
+    `<span class="field-err" id="ogValueErr" hidden></span><span class="hint" id="ogHint"></span></form>`);
+  const form = li.querySelector(".og-form"), input = $("ogValue");
+  let mode = b.og_mode, typed = toInput(b.og_manual ?? b.og_auto);
+  const close = () => { form.remove(); li.querySelector("summary").focus(); };
+  const sync = () => {
+    for (const btn of form.querySelectorAll("[data-ogmode]")) btn.setAttribute("aria-pressed", String(btn.dataset.ogmode === mode));
+    input.disabled = mode === "auto";
+    input.value = mode === "auto" ? toInput(b.og_auto) : typed;
+    fieldError("ogValue", "", false);
+    $("ogHint").textContent = mode === "manual" ? "gemessener Wert, z. B. Refraktometer oder Spindel beim Anstellen"
+      : b.og_auto == null ? "noch keine Messwerte im Sud"
+      : `Median der ersten 2 h, temperaturkorrigiert auf 20 °C${b.og_preliminary ? " – vorläufig, der Sud hat noch keine 2 h Daten" : ""}`;
+  };
+  form.addEventListener("click", (ev) => {
+    const m = ev.target.closest("[data-ogmode]");
+    if (m) {
+      if (mode === "manual") typed = input.value;   // keep what was typed when switching back and forth
+      mode = m.dataset.ogmode; sync();
+      if (mode === "manual") input.focus();
+    }
+    if (ev.target.closest("[data-ogcancel]")) close();
+  });
+  form.addEventListener("keydown", (ev) => { if (ev.key === "Escape") close(); });
+  input.addEventListener("input", () => fieldError("ogValue", ""));
+  form.addEventListener("submit", (ev) => {
+    ev.preventDefault();
+    const body = { og_mode: mode };
+    if (mode === "manual") {
+      const u = gravUnit().p ? "P" : "SG";
+      if (!fieldError("ogValue", gravityInputError(input.value, u, "Stammwürze"))) return;
+      Object.assign(body, { og: Number(input.value), og_unit: u });
+    }
+    batchAction(() => postJSON(`/api/batches/${id}`, body, "PATCH"), "batchMsg");
+  });
+  sync();
+  form.scrollIntoView({ block: "nearest", behavior: scrollBehavior() });
+  (mode === "manual" ? input : form.querySelector(`[data-ogmode="${mode}"]`)).focus({ preventScroll: true });
 }
 
 function syncAssignForm() {
@@ -2124,6 +2219,7 @@ $("batchRows").addEventListener("click", (ev) => {
     case "archive": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: true }, "PATCH"), "batchMsg");
     case "restore": return batchAction(() => postJSON(`/api/batches/${id}`, { archived: false }, "PATCH"), "batchMsg");
     case "current": return batchAction(() => postJSON(`/api/batches/${id}`, { current: true }, "PATCH"), "batchMsg");
+    case "og": return openOgEditor(id);
     case "rename": {
       btn.closest("details").open = false;
       const td = btn.closest("[data-batch]").querySelector('[data-cell="name"]');
@@ -2222,7 +2318,7 @@ function connectEvents() {
     if (SENT.includes(r.fwd_status)) state.config.last_forward = r;
     const batch = state.batches.find((b) => b.id === r.batch_id);
     const firstOfBrew = batch && batch.first == null;
-    if (batch) { batch.count++; batch.first ??= r.received_at; batch.last = r.received_at; updateBatchRow(batch); }
+    if (batch) { batch.count++; batch.first ??= r.received_at; batch.last = r.received_at; updateBatchRow(batch); refreshBrewGravity(); }
     // The running brew got its first reading: period "Sud" now means that brew instead of 24 h.
     if (firstOfBrew && batch.id === state.currentBatch && state.hours === SUD && !batchView()) { renderViewSelect(); return loadReadings(); }
     if (!dev) {
@@ -2301,6 +2397,9 @@ $("metric").addEventListener("click", (ev) => {
   renderMetricButtons(); renderChart();
   b.scrollIntoView({ block: "nearest", inline: "nearest", behavior: scrollBehavior() });
 });
+$("tGravBrew").addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-og-edit]"); if (b) openOgEditor(Number(b.dataset.ogEdit));
+});
 $("dispUnit").addEventListener("click", (ev) => {
   const b = ev.target.closest("button"); if (b) setDisplayUnit(b.dataset.u);
 });
@@ -2366,13 +2465,7 @@ $("calAdd").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const tilt = Number($("calTilt").value), value = Number($("calValue").value), unit = $("calUnit").value;
   if (!fieldError("calTilt", $("calTilt").value && tilt >= 0 && tilt <= 90 ? "" : "Winkel im Bereich 0–90° eingeben")) return;
-  // Same ranges as the server (SG 0.95-1.2, °P 0-40); typical slips get a hint.
-  const valueErr = $("calValue").value === "" ? "Referenzwert eingeben"
-    : unit === "SG" && value >= 950 && value <= 1200 ? `SG mit Komma eingeben, z. B. ${fmtNum(value / 1000, 3)}`
-    : unit === "SG" && value >= 0 && value <= 40 && !(value >= 0.95 && value <= 1.2) ? "SG zwischen 0,950 und 1,200 – meintest du °P?"
-    : unit === "SG" && !(value >= 0.95 && value <= 1.2) ? "SG zwischen 0,950 und 1,200 eingeben"
-    : unit === "P" && !(value >= 0 && value <= 40) ? "°P zwischen 0 und 40 eingeben" : "";
-  if (!fieldError("calValue", valueErr)) return;
+  if (!fieldError("calValue", gravityInputError($("calValue").value, unit, "Referenzwert"))) return;
   // About 1.0 with unit °P is possible (very dry beer) but usually an SG typed with the wrong unit.
   const btn = ev.submitter ?? $("calAdd").querySelector("[type=submit]");
   if (unit === "P" && value >= 0.95 && value <= 1.2 && !confirmed(btn, `${fmtNum(value, 3)} °P – nicht SG?`)) return;

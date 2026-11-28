@@ -4,6 +4,7 @@ import sqlite3
 import threading
 import time
 from pathlib import Path
+from statistics import median
 from typing import Any
 
 from .gravity import abv, rolling_median, temp_correct
@@ -39,7 +40,9 @@ CREATE TABLE IF NOT EXISTS batches (
     id          INTEGER PRIMARY KEY AUTOINCREMENT,
     name        TEXT NOT NULL,
     created_at  REAL NOT NULL,
-    archived    INTEGER NOT NULL DEFAULT 0   -- archived brews are hidden from the default view
+    archived    INTEGER NOT NULL DEFAULT 0,  -- archived brews are hidden from the default view
+    og_mode     TEXT,                        -- original gravity: 'manual' = og_manual, else automatic
+    og_manual   REAL                         -- original gravity entered by the user (SG)
 );
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
@@ -57,6 +60,11 @@ LATEST_FIELDS = ("rssi", "interval", "angle", "gravity", "gravity_corr", "temper
 
 # Columns added after the first release: name -> type, added to existing databases on start.
 MIGRATIONS = {"gravity_corr": "REAL", "fwd_payload": "TEXT", "batch_id": "INTEGER"}
+BATCH_MIGRATIONS = {"og_mode": "TEXT", "og_manual": "REAL"}
+
+# Automatic original gravity: median of the first OG_WINDOW seconds of a brew. Later values are left out, because
+# CO2 bubbles and krausen at the start of the fermentation lift the iSpindel and fake a higher gravity.
+OG_WINDOW = 7200
 
 # Reading views: everything not archived, everything, or a single brew (batch id).
 VIEW_ACTIVE = "active"
@@ -88,10 +96,11 @@ class Database:
         with self._lock:
             self._conn.execute("PRAGMA journal_mode=WAL")
             self._conn.executescript(SCHEMA)
-            existing = {r["name"] for r in self._conn.execute("PRAGMA table_info(readings)")}
-            for column, kind in MIGRATIONS.items():
-                if column not in existing:
-                    self._conn.execute(f"ALTER TABLE readings ADD COLUMN {column} {kind}")
+            for table, migrations in (("readings", MIGRATIONS), ("batches", BATCH_MIGRATIONS)):
+                existing = {r["name"] for r in self._conn.execute(f"PRAGMA table_info({table})")}
+                for column, kind in migrations.items():
+                    if column not in existing:
+                        self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_readings_batch ON readings (batch_id, received_at)")
 
     def close(self) -> None:
@@ -222,28 +231,37 @@ class Database:
             return self._conn.execute(f"DELETE FROM readings {where}", params).rowcount
 
     def batches(self) -> list[dict]:
-        sql = ("SELECT b.id, b.name, b.created_at, b.archived, COUNT(r.id) AS count, "
+        sql = ("SELECT b.id, b.name, b.created_at, b.archived, b.og_mode, b.og_manual, COUNT(r.id) AS count, "
                "MIN(r.received_at) AS first, MAX(r.received_at) AS last "
                "FROM batches b LEFT JOIN readings r ON r.batch_id = b.id "
                "GROUP BY b.id ORDER BY b.created_at DESC")
         with self._lock:
-            rows = [{**dict(r), "archived": bool(r["archived"])} for r in self._conn.execute(sql).fetchall()]
+            rows = [{**dict(r), "archived": bool(r["archived"]), "og_mode": r["og_mode"] or "auto"}
+                    for r in self._conn.execute(sql).fetchall()]
             for b in rows:
-                b.update(self._brew_gravity(b["id"]))
+                b.update(self._brew_gravity(b["id"], b["og_mode"], b["og_manual"]))
             return rows
 
-    def _brew_gravity(self, batch_id: int) -> dict:
-        """Gravity of a brew, temperature-corrected to 20 °C and smoothed (rolling median) against noise spikes:
-        og = highest smoothed value, sg = newest smoothed value, abv = estimated alcohol (% vol) from both."""
-        values = [temp_correct(g, t, u) for g, t, u in self._conn.execute(
-            "SELECT COALESCE(gravity_corr, gravity), temperature, temp_units FROM readings "
+    def _brew_gravity(self, batch_id: int, og_mode: str, og_manual: float | None) -> dict:
+        """Gravity of a brew, temperature-corrected to 20 °C.
+
+        og_auto = median of the first OG_WINDOW seconds (og_preliminary while no later reading exists),
+        og = og_manual in mode 'manual', else og_auto; sg = newest value smoothed by a rolling median against
+        noise spikes (None with fewer values than its window); abv = estimated alcohol (% vol) from og and sg."""
+        rows = [(ts, temp_correct(g, t, u)) for ts, g, t, u in self._conn.execute(
+            "SELECT received_at, COALESCE(gravity_corr, gravity), temperature, temp_units FROM readings "
             "WHERE batch_id = ? AND COALESCE(gravity_corr, gravity) IS NOT NULL ORDER BY received_at",
             (batch_id,)).fetchall()]
-        smoothed = rolling_median(values)
-        if not smoothed:
-            return {"og": None, "sg": None, "abv": None}
-        og, sg = max(smoothed), smoothed[-1]
-        return {"og": og, "sg": sg, "abv": abv(og, sg)}
+        og_auto = preliminary = None
+        if rows:
+            end = rows[0][0] + OG_WINDOW
+            og_auto = median([v for ts, v in rows if ts <= end])
+            preliminary = rows[-1][0] <= end
+        og = og_manual if og_mode == "manual" and og_manual is not None else og_auto
+        smoothed = rolling_median([v for _, v in rows])
+        sg = smoothed[-1] if smoothed else None
+        return {"og": og, "og_auto": og_auto, "og_preliminary": preliminary, "sg": sg,
+                "abv": abv(og, sg) if og is not None and sg is not None else None}
 
     def batch(self, batch_id: int) -> dict | None:
         return next((b for b in self.batches() if b["id"] == batch_id), None)
@@ -253,8 +271,13 @@ class Database:
             return self._conn.execute("INSERT INTO batches (name, created_at) VALUES (?, ?)",
                                       (name, time.time())).lastrowid
 
-    def update_batch(self, batch_id: int, *, name: str | None = None, archived: bool | None = None) -> None:
+    def update_batch(self, batch_id: int, *, name: str | None = None, archived: bool | None = None,
+                     og_mode: str | None = None, og_manual: float | None = None) -> None:
         with self._lock, self._conn:
+            if og_mode is not None:
+                self._conn.execute("UPDATE batches SET og_mode = ? WHERE id = ?", (og_mode, batch_id))
+            if og_manual is not None:
+                self._conn.execute("UPDATE batches SET og_manual = ? WHERE id = ?", (og_manual, batch_id))
             if name is not None:
                 self._conn.execute("UPDATE batches SET name = ? WHERE id = ?", (name, batch_id))
             if archived is not None:
