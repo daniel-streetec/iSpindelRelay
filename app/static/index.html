@@ -77,6 +77,7 @@
     --shadow-pop: 0 12px 32px rgba(0, 0, 0, .5);
   }
 }
+/* Same dark tokens, forced via data-theme="dark" (CSS can't share a block between a media query and a selector). */
 :root[data-theme="dark"] {
   color-scheme: dark;
   --bg: #0f1312;
@@ -206,7 +207,7 @@ input[aria-invalid="true"] { border-color: var(--critical) !important; }
 .card-head .hint { color: var(--text-3); font-size: var(--fs-xs); }
 .card-head .push { margin-left: auto; }
 .layout > * { min-width: 0; }
-details.card > summary { cursor: pointer; list-style: none; margin-bottom: 0; }
+details.card > summary { cursor: pointer; margin-bottom: 0; }
 details.card[open] > summary { margin-bottom: var(--sp-2); }
 /* Disclosure chevron for all collapsible sections (points down when open). */
 details.card > summary, .calib > summary, details.tools > summary, details.more > summary { list-style: none; }
@@ -217,6 +218,7 @@ details.card > summary h2::before, .calib > summary::before, details.tools > sum
   border: solid var(--text-3); border-width: 0 1.5px 1.5px 0; transform: rotate(-45deg); transition: transform .15s; }
 details.card[open] > summary h2::before, .calib[open] > summary::before, details.tools[open] > summary::before,
 details.more[open] > summary::before { transform: rotate(45deg); }
+.calib > summary, details.tools > summary, details.more > summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
 
 .welcome { padding: var(--sp-6); }
 .welcome h2 { font-size: var(--fs-brand); }
@@ -236,7 +238,6 @@ body.empty-state .monitor, body.empty-state .controls, body.empty-state #selTool
 .gf-ctl input[type=number] { width: 80px; }
 .row-label { color: var(--text-2); font-size: var(--fs-sm); min-width: 52px; }
 details.more { margin-top: var(--sp-2); }
-details.more > summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); min-height: 28px; padding: 4px 0; }
 .more-body { font-size: var(--fs-sm); color: var(--text-2); display: grid; gap: 4px; padding: 4px 0 0 18px; overflow-wrap: anywhere; }
 .more-body code { font-size: var(--fs-xs); }
 .formula { display: flex; flex-wrap: wrap; gap: var(--sp-2); align-items: center; }
@@ -246,7 +247,6 @@ details.more > summary { cursor: pointer; color: var(--text-2); font-size: var(-
 .formula-info { margin-top: var(--sp-2); font-size: var(--fs-sm); color: var(--text-2); font-variant-numeric: tabular-nums; }
 .formula-info b { color: var(--text); }
 .calib { margin-top: var(--sp-3); border-top: 1px solid var(--grid); padding-top: var(--sp-2); }
-.calib summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
 .calib p { font-size: var(--fs-sm); margin: var(--sp-2) 0; max-width: 75ch; }
 .calib code { font-size: var(--fs-xs); overflow-wrap: anywhere; }
 
@@ -270,7 +270,6 @@ details.more > summary { cursor: pointer; color: var(--text-2); font-size: var(-
 .batch-item .actions { grid-column: 2; grid-row: 1 / span 2; justify-content: flex-end; }
 .new-batch { display: contents; }
 details.tools { margin-top: var(--sp-3); }
-details.tools > summary { cursor: pointer; color: var(--text-2); font-size: var(--fs-sm); }
 details.tools[open] > summary { margin-bottom: var(--sp-3); }
 .actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .actions button { font-size: var(--fs-xs); min-height: 28px; padding: 3px 10px; }
@@ -335,7 +334,7 @@ pre { margin: 4px 0 var(--sp-2); font: 12px/1.45 var(--mono); white-space: pre-w
 @keyframes flash { from { background: color-mix(in srgb, var(--series) 20%, transparent); } }
 
 /* ---------- touch targets: at least 24 px everywhere (WCAG 2.5.8), 44 px on touch screens ---------- */
-details.card > summary, .calib > summary, details.tools > summary { min-height: 28px; padding: 4px 0; }
+details.card > summary, .calib > summary, details.tools > summary, details.more > summary { min-height: 28px; padding: 4px 0; }
 .tile .label button.link { padding: 4px 0; margin: -4px 0; }
 @media (pointer: coarse) {
   button, select, .btn, .menu summary, input:not([type=checkbox]) { min-height: 44px; }
@@ -677,6 +676,8 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
 
 <script>
 "use strict";
+
+// ---------- constants & state ----------
 const $ = (id) => document.getElementById(id);
 const NS = "http://www.w3.org/2000/svg";
 const TABLE_PAGE = 25;      // rows shown after loading; "weitere anzeigen" adds TABLE_MORE each
@@ -695,34 +696,6 @@ const METRICS = {
   battery:     { label: "Batterie (V)", name: "Batterie", unit: "V", digits: 2 },
 };
 
-// Gravity is shown in the unit Grainfather gets (SG or °P); with the iSpindel's own value as the only
-// source (no formula, nothing corrected in the loaded data) there is just one gravity series.
-const GRAVITY_METRICS = ["gravity_corr", "gravity"];
-const gravUnit = () => state.config.grainfather_unit === "P" ? { unit: "°P", digits: 1, p: true } : { unit: "SG", digits: 4, p: false };
-const fmtGrav = (sg) => sg == null ? "–" : gravUnit().p ? fmtNum(sgToPlato(sg), 1) : fmtNum(sg, 4);
-const fmtGravOther = (sg) => sg == null ? "–" : gravUnit().p ? `${fmtNum(sg, 4)} SG` : `${fmtNum(sgToPlato(sg), 1)} °P`;
-const oneGravity = () => state.config.gravity_mode !== "formula" &&
-  !state.readings.some((r) => r.gravity != null && r.gravity_corr != null && Math.abs(r.gravity - r.gravity_corr) > 1e-6);
-function metricValue(p) {
-  const v = p[state.metric];
-  return v != null && GRAVITY_METRICS.includes(state.metric) && gravUnit().p ? sgToPlato(v) : v;
-}
-function metricTitle(last) {
-  if (state.metric === "temperature") return `Temperatur (${tempUnit(last)})`;
-  if (state.metric === "gravity_corr") return `Gravity (${gravUnit().unit})`;
-  if (state.metric === "gravity") return `Gravity (iSpindel, ${gravUnit().unit})`;
-  return METRICS[state.metric].label;
-}
-// Metric buttons and table columns: a single "Gravity" when both values are the same.
-function renderGravityColumns() {
-  const one = oneGravity();
-  if (one && state.metric === "gravity") { state.metric = "gravity_corr"; setPressed("metric", "m", state.metric); }
-  $("metric").querySelector('[data-m="gravity"]').hidden = one;
-  $("rows").closest("table").classList.toggle("one-gravity", one);
-  $("thGravCorr").textContent = `Gravity (${gravUnit().unit})`;
-  $("thGravDev").textContent = `Gravity (iSpindel, ${gravUnit().unit})`;
-}
-
 // RSSI quality bands (dBm). Status colors always come with an icon and a label.
 const BANDS = [
   { min: -67,  label: "gut",      color: "var(--good)" },
@@ -731,8 +704,16 @@ const BANDS = [
   { min: -999, label: "kritisch", color: "var(--critical)" },
 ];
 
+const LOW_BATTERY = 3.5;   // V; the iSpindel's cell is nearly empty below this
+const STABLE_SG = 0.001;   // gravity counts as stable below one point of change
+const GF_MIN_GAP = 900;    // s; Grainfather may reject data sent more often, so "Jetzt senden" asks first
+const SENT = ["ok", "error", "pending"];   // forwarding states of an actual send attempt
+// Fields whose newest value /api/devices reports per device; live readings keep them current.
+const LATEST_FIELDS = ["rssi", "interval", "angle", "gravity", "gravity_corr", "temperature", "battery"];
+const SUD = "sud";         // period "Sud" (the running brew) instead of a number of hours
+
 const state = {
-  hours: loadPref("hours", "sud"),   // a number of hours (0 = all) or "sud"
+  hours: loadPref("hours", SUD),   // a number of hours (0 = all) or SUD
   metric: METRICS[loadPref("metric", "gravity_corr")] ? loadPref("metric", "gravity_corr") : "gravity_corr",
   device: loadPref("device", ""),
   view: loadPref("view", "active"),
@@ -752,7 +733,9 @@ function savePref(key, value) {
   try { localStorage.setItem("ispindel." + key, JSON.stringify(value)); } catch { /* ignore */ }
 }
 
-// ---------- formatting ----------
+let configLoaded = false;   // /api/config answered at least once
+
+// ---------- formatting & small helpers ----------
 const fmtNum = (v, d) => v == null ? "–" : Number(v).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtUnit = (v, d, unit) => v == null ? "–" : `${fmtNum(v, d)} ${unit}`;
 const tempUnit = (r) => r?.temp_units === "K" ? "K" : `°${r?.temp_units ?? ""}`;
@@ -810,9 +793,62 @@ function fwdBadge(r, short = false) {
   }
 }
 
-let configLoaded = false;   // /api/config answered at least once
+const sgToPlato = (sg) => -616.868 + 1111.14 * sg - 630.272 * sg ** 2 + 135.997 * sg ** 3;
+const median = (a) => {
+  if (!a.length) return null;
+  const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
 
-// ---------- data ----------
+// Gravity is shown in the unit Grainfather gets (SG or °P); with the iSpindel's own value as the only
+// source (no formula, nothing corrected in the loaded data) there is just one gravity series.
+const GRAVITY_METRICS = ["gravity_corr", "gravity"];
+const gravUnit = () => state.config.grainfather_unit === "P" ? { unit: "°P", digits: 1, p: true } : { unit: "SG", digits: 4, p: false };
+const fmtGrav = (sg) => sg == null ? "–" : gravUnit().p ? fmtNum(sgToPlato(sg), 1) : fmtNum(sg, 4);
+const fmtGravOther = (sg) => sg == null ? "–" : gravUnit().p ? `${fmtNum(sg, 4)} SG` : `${fmtNum(sgToPlato(sg), 1)} °P`;
+const oneGravity = () => state.config.gravity_mode !== "formula" &&
+  !state.readings.some((r) => r.gravity != null && r.gravity_corr != null && Math.abs(r.gravity - r.gravity_corr) > 1e-6);
+function metricValue(p) {
+  const v = p[state.metric];
+  return v != null && GRAVITY_METRICS.includes(state.metric) && gravUnit().p ? sgToPlato(v) : v;
+}
+function metricTitle(last) {
+  if (state.metric === "temperature") return `Temperatur (${tempUnit(last)})`;
+  if (state.metric === "gravity_corr") return `Gravity (${gravUnit().unit})`;
+  if (state.metric === "gravity") return `Gravity (iSpindel, ${gravUnit().unit})`;
+  return METRICS[state.metric].label;
+}
+
+function showMsg(id, html) {
+  $(id).innerHTML = html ?? "";
+  $(id).hidden = !html;
+}
+
+// Mark an input as invalid with a message next to it (or clear it with an empty message).
+function fieldError(id, msg, focus = true) {
+  const input = $(id), err = $(id + "Err");
+  input.setAttribute("aria-invalid", String(Boolean(msg)));
+  err.textContent = msg ?? "";
+  err.hidden = !msg;
+  if (msg && focus) input.focus();
+  return !msg;
+}
+
+// Destructive buttons need a second click within 4 s.
+function confirmed(btn, question) {
+  const disarm = () => { delete btn.dataset.armed; btn.textContent = btn.dataset.label; };
+  if (btn.dataset.armed) { disarm(); return true; }
+  btn.dataset.label = btn.textContent;
+  btn.dataset.armed = "1";
+  btn.textContent = question;
+  setTimeout(() => { if (btn.dataset.armed) disarm(); }, 4000);
+  return false;
+}
+function setPressed(groupId, attr, value) {
+  for (const b of $(groupId).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset[attr] === String(value)));
+}
+
+// ---------- API ----------
 // Every request gets a timeout: a hanging server (or a browser out of connections) must end in a
 // message, not in a page that stays at "verbinde…".
 const TIMEOUT_MS = 10000;
@@ -828,9 +864,23 @@ async function getJSON(url, signal) {
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
 }
+async function postJSON(url, body, method = "POST") {
+  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
+    signal: withTimeout() }).catch((err) => { throw new Error(errorText(err)); });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(detailText(data, res.status));
+  return data;
+}
+// FastAPI errors: a string, or (validation) a list of {msg} objects.
+function detailText(data, status, fallback = `HTTP ${status}`) {
+  if (typeof data?.detail === "string") return data.detail;
+  if (Array.isArray(data?.detail)) return data.detail.map((d) => String(d.msg ?? d).replace(/^Value error, /, "")).join("; ");
+  return fallback;
+}
 
-function showBanner(text) {
-  $("bannerText").textContent = text;
+function showLoadError(err) {
+  console.error(err);
+  $("bannerText").textContent = `Daten konnten nicht geladen werden: ${errorText(err)}`;
   $("banner").hidden = false;
   setLive("warn", "Fehler beim Laden");
 }
@@ -840,6 +890,7 @@ function hideBanner() {
   if (es?.readyState === EventSource.OPEN) setLive("on", "live");
 }
 
+// ---------- devices, brews and readings ----------
 // Readings without a name (non-JSON posts, misconfigured devices) form their own device. Its key must
 // not be "", which the API reads as "all devices".
 const NO_NAME = "__none__";
@@ -850,7 +901,6 @@ const curDevice = () => state.devices.find((d) => devKey(d.name) === state.devic
 // Newest known value of a field for the selected device ({value, at}), independent of view and time window,
 // so a silent device or a partial payload doesn't blank out the status tiles.
 const known = (field) => curDevice()?.latest?.[field];
-const LATEST_FIELDS = ["rssi", "interval", "angle", "gravity", "gravity_corr", "temperature", "battery"];
 function noteReading(dev, r) {
   dev.count++;
   dev.last_seen = r.received_at;
@@ -859,7 +909,6 @@ function noteReading(dev, r) {
     if (r[f] != null) dev.latest[f] = { value: r[f], at: r.received_at, ...(f === "temperature" ? { unit: r.temp_units } : {}) };
   }
 }
-const SENT = ["ok", "error", "pending"];
 const sentAt = (r) => r.fwd_at ?? r.received_at;
 
 async function loadDevices() {
@@ -889,7 +938,6 @@ const batchView = () => typeof state.view === "number";
 const batchName = (id) => state.batches.find((b) => b.id === id)?.name ?? `Sud ${id}`;
 
 // Period "Sud": the running brew from its first reading on. Without a running brew that has readings, 24 h.
-const SUD = "sud";
 const runningBrew = () => state.batches.find((b) => b.id === state.currentBatch && b.first != null) ?? null;
 const rangeKey = () => state.hours === SUD && !runningBrew() ? 24 : state.hours;   // the period button shown as active
 function windowHours() {
@@ -958,8 +1006,7 @@ async function loadReadings() {
   } catch (err) {
     if (seq !== loadSeq) return false;   // superseded (and aborted) by a newer request
     liveBuffer = null;
-    console.error(err);
-    showBanner(`Daten konnten nicht geladen werden: ${errorText(err)}`);
+    showLoadError(err);
     return false;
   }
   if (seq !== loadSeq) return false;
@@ -1012,7 +1059,7 @@ function findGaps(readings) {
   return { gaps, expected, received };
 }
 
-// ---------- rendering ----------
+// ---------- status tiles ----------
 function renderAll() {
   renderGravityColumns();
   renderTiles();
@@ -1054,7 +1101,30 @@ function renderTitle() {
   document.title = deviceLate ? "⚠ überfällig · iSpindel Relay" : grav && grav !== "–" ? `${grav} · iSpindel Relay` : "iSpindel Relay";
 }
 
-const sgToPlato = (sg) => -616.868 + 1111.14 * sg - 630.272 * sg ** 2 + 135.997 * sg ** 3;
+// Device status (last reception, next one due, RSSI now): independent of view and time window.
+let deviceLate = false;   // more than 1.5 intervals without a reading
+function renderLastSeen() {
+  const dev = curDevice(), rssi = known("rssi");
+  deviceLate = false;
+  $("tRssi").innerHTML = !rssi ? "&nbsp;" : `RSSI ${rssi.value} dBm ${rssiBadge(rssi.value)}` +
+    (rssi.at < dev.last_seen ? ` <span class="muted">von ${fmtClock(rssi.at)}</span>` : "");
+  if (!dev) {
+    $("tLast").textContent = "–";
+    $("tLastSub").innerHTML = "&nbsp;";
+    return;
+  }
+  const age = Math.max(0, Date.now() / 1000 - dev.last_seen);
+  const interval = known("interval")?.value;   // the newest reading may lack it (partial payload)
+  $("tLast").innerHTML = `${fmtAgo(age)} <small>her</small>`;
+  if (interval) {
+    const due = interval - age, late = deviceLate = age > interval * 1.5;
+    $("tLastSub").innerHTML = due >= 0
+      ? `nächste in ~${fmtDuration(due)} <span class="muted">(alle ${fmtDuration(interval)})</span>`
+      : statusBadge(late ? "bad" : "warn", late ? "var(--critical)" : "var(--warning-ink)", `überfällig seit ${fmtAgo(-due)}`);
+  } else {
+    $("tLastSub").textContent = fmtTime(dev.last_seen);
+  }
+}
 
 // Newest gravity, temperature and battery: the device's newest known values, or the end of a historic brew.
 function renderMeasure() {
@@ -1064,22 +1134,16 @@ function renderMeasure() {
   };
   $("tGravLabel").textContent = historic() ? "Gravity am Sud-Ende" : "Gravity";
   const g = pick("gravity_corr") ?? pick("gravity"), t = pick("temperature"), b = pick("battery");
-  const plato = state.config.grainfather_unit === "P";   // show what Grainfather gets, the other unit below
-  $("tGrav").innerHTML = !g ? "–" : plato ? `${fmtNum(sgToPlato(g.value), 1)} <small>°P</small>` : fmtNum(g.value, 4);
+  // Large in the unit Grainfather gets, the other unit below.
+  $("tGrav").innerHTML = !g ? "–" : fmtGrav(g.value) + (gravUnit().p ? " <small>°P</small>" : "");
   const parts = [];
-  if (g) parts.push(plato ? `${fmtNum(g.value, 4)} SG` : `${fmtNum(sgToPlato(g.value), 1)} °P`);
+  if (g) parts.push(fmtGravOther(g.value));
   if (t) parts.push(esc(fmtUnit(t.value, 1, tempUnit({ temp_units: t.unit }))));
   if (b) parts.push(b.value < LOW_BATTERY ? statusBadge("warn", "var(--warning-ink)", `Akku ${fmtNum(b.value, 2)} V`) : `Akku ${fmtNum(b.value, 2)} V`);
   $("tGravSub").innerHTML = parts.join(" · ") || "&nbsp;";
   $("tGravTrend").innerHTML = g ? gravityProgress(g.value) : "";
 }
 
-const median = (a) => {
-  if (!a.length) return null;
-  const s = [...a].sort((x, y) => x - y), m = s.length >> 1;
-  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
-};
-const STABLE_SG = 0.001;   // "stable": less than one gravity point of change
 const gravOf = (r) => r.gravity_corr ?? r.gravity;
 // Is the fermentation still going? Change in 24 h or "stable for", plus original gravity (OG, "SW") and apparent
 // attenuation ("sVG") of the brew the newest reading belongs to. Based on the loaded readings (time window).
@@ -1112,8 +1176,8 @@ function gravityProgress(current) {
   }
   return parts.join(" · ");
 }
-const LOW_BATTERY = 3.5;   // V; the iSpindel's LiPo/Li-ion cell is nearly empty below this
 
+// ---------- Grainfather forwarding ----------
 function renderForward() {
   const c = state.config;
   $("gfNow").disabled = !configLoaded || sending;
@@ -1172,8 +1236,29 @@ function renderForward() {
   renderGravSummary();
 }
 
-// Grainfather may reject data that arrives more often than every 15 min, so ask once in that case.
-const GF_MIN_GAP = 900;
+// Readable duration next to the seconds field, plus Grainfather's 15 min hint.
+// The throttle field's value in seconds, or null if it is not a whole number from 0 to 86400.
+const intervalValue = (raw) => raw !== "" && Number.isInteger(Number(raw)) && raw >= 0 && raw <= 86400 ? Number(raw) : null;
+function renderIntervalText() {
+  const v = intervalValue($("gfInt").value);
+  $("gfIntText").innerHTML = v == null ? "" : v === 0 ? "= jede Sendung"
+    : `= ${fmtDuration(v)}` + (v < GF_MIN_GAP ? " · " + statusBadge("warn", "var(--warning-ink)", "Grainfather verwirft evtl. Daten unter 15 min", true) : "");
+}
+
+// Settings that apply immediately (switch, interval, gravity source and unit). Feedback goes to msgId.
+async function saveSettings(patch, msgId = "gfInfo") {
+  const rerender = msgId === "gfInfo" ? renderForward : () => updateGravityInfo();
+  try {
+    Object.assign(state.config, await postJSON("/api/settings", patch, "PUT"));
+    if (msgId !== "gfInfo") setFlash(msgId, statusBadge("good", "var(--good)", "gespeichert – gilt ab dem nächsten Empfang"), rerender);
+  } catch (err) {
+    console.error("Einstellungen speichern fehlgeschlagen", err);
+    setFlash(msgId, statusBadge("bad", "var(--critical)", `Speichern fehlgeschlagen: ${err.message}`, true), rerender);
+  }
+  renderForward();   // controls show the server state again
+  if (msgId !== "gfInfo") renderGravity();
+}
+
 // The question is based on the server's current state, fetched on the first click: a page that has not (re)loaded
 // its config yet, or missed a send from another tab, must not skip it.
 let sending = false;
@@ -1205,53 +1290,7 @@ async function sendNow(btn) {
   }
 }
 
-// Readable duration next to the seconds field, plus Grainfather's 15 min hint.
-function renderIntervalText() {
-  const raw = $("gfInt").value, v = Number(raw);
-  const ok = raw !== "" && Number.isInteger(v) && v >= 0 && v <= 86400;
-  $("gfIntText").innerHTML = !ok ? "" : v === 0 ? "= jede Sendung"
-    : `= ${fmtDuration(v)}` + (v < GF_MIN_GAP ? " · " + statusBadge("warn", "var(--warning-ink)", "Grainfather verwirft evtl. Daten unter 15 min", true) : "");
-}
-
-// Settings that apply immediately (switch, interval, gravity source and unit). Feedback goes to msgId.
-async function saveSettings(patch, msgId = "gfInfo") {
-  const rerender = msgId === "gfInfo" ? renderForward : () => updateGravityInfo();
-  try {
-    Object.assign(state.config, await postJSON("/api/settings", patch, "PUT"));
-    if (msgId !== "gfInfo") setFlash(msgId, statusBadge("good", "var(--good)", "gespeichert – gilt ab dem nächsten Empfang"), rerender);
-  } catch (err) {
-    console.error("Einstellungen speichern fehlgeschlagen", err);
-    setFlash(msgId, statusBadge("bad", "var(--critical)", `Speichern fehlgeschlagen: ${err.message}`, true), rerender);
-  }
-  renderForward();   // controls show the server state again
-  if (msgId !== "gfInfo") renderGravity();
-}
-
-// Device status (last reception, next one due, RSSI now): independent of view and time window.
-let deviceLate = false;   // more than 1.5 intervals without a reading
-function renderLastSeen() {
-  const dev = curDevice(), rssi = known("rssi");
-  deviceLate = false;
-  $("tRssi").innerHTML = !rssi ? "&nbsp;" : `RSSI ${rssi.value} dBm ${rssiBadge(rssi.value)}` +
-    (rssi.at < dev.last_seen ? ` <span class="muted">von ${fmtClock(rssi.at)}</span>` : "");
-  if (!dev) {
-    $("tLast").textContent = "–";
-    $("tLastSub").innerHTML = "&nbsp;";
-    return;
-  }
-  const age = Math.max(0, Date.now() / 1000 - dev.last_seen);
-  const interval = known("interval")?.value;   // the newest reading may lack it (partial payload)
-  $("tLast").innerHTML = `${fmtAgo(age)} <small>her</small>`;
-  if (interval) {
-    const due = interval - age, late = deviceLate = age > interval * 1.5;
-    $("tLastSub").innerHTML = due >= 0
-      ? `nächste in ~${fmtDuration(due)} <span class="muted">(alle ${fmtDuration(interval)})</span>`
-      : statusBadge(late ? "bad" : "warn", late ? "var(--critical)" : "var(--warning-ink)", `überfällig seit ${fmtAgo(-due)}`);
-  } else {
-    $("tLastSub").textContent = fmtTime(dev.last_seen);
-  }
-}
-
+// ---------- chart ----------
 function svg(tag, attrs, parent) {
   const el = document.createElementNS(NS, tag);
   for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
@@ -1534,6 +1573,16 @@ function onChartUp(ev) {
   renderChart();
 }
 
+// ---------- data table ----------
+// Metric buttons and table columns: a single "Gravity" when both values are the same.
+function renderGravityColumns() {
+  const one = oneGravity();
+  if (one && state.metric === "gravity") { state.metric = "gravity_corr"; setPressed("metric", "m", state.metric); }
+  $("metric").querySelector('[data-m="gravity"]').hidden = one;
+  $("rows").closest("table").classList.toggle("one-gravity", one);
+  $("thGravCorr").textContent = `Gravity (${gravUnit().unit})`;
+  $("thGravDev").textContent = `Gravity (iSpindel, ${gravUnit().unit})`;
+}
 function rowHTML(r) {
   return `<tr class="row" data-id="${r.id}">` +
     `<td class="c-time"><button type="button" class="link" aria-expanded="${state.open.has(r.id)}" aria-controls="detail-${r.id}">${fmtTime(r.received_at)}</button></td>` +
@@ -1552,15 +1601,15 @@ function brewRowHTML(r, i, rows) {
   return `<tr class="brew-sep"><td colspan="10">${r.batch_id == null ? "ohne Sud" : `Sud „${esc(b?.name ?? batchName(r.batch_id))}“` +
     (r.batch_id === state.currentBatch ? " · läuft" : b?.archived ? " · archiviert" : "")}</td></tr>`;
 }
+function prettyJSON(text) {
+  try { return JSON.stringify(JSON.parse(text), null, 2); } catch { return text; }
+}
 function detailHTML(r) {
-  let raw = r.raw;
-  try { raw = JSON.stringify(JSON.parse(r.raw), null, 2); } catch { /* keep as-is */ }
-  let sent = r.fwd_payload ?? "";
-  try { sent = JSON.stringify(JSON.parse(sent), null, 2); } catch { /* keep as-is */ }
+  const raw = prettyJSON(r.raw), sent = prettyJSON(r.fwd_payload ?? "");
   return `<tr class="detail" id="detail-${r.id}" data-detail="${r.id}"><td colspan="10"><div class="detail-grid">` +
     `<div><b>Empfangen</b> <span class="muted">von ${esc(r.remote_addr)} auf ${esc(r.path)}</span><pre>${esc(raw)}</pre>` +
     (r.angle != null ? `<button data-calangle="${r.angle}">Winkel ${fmtNum(r.angle, 2)}° zum Kalibrieren verwenden</button>` : "") + `</div>` +
-    `<div><b>An Grainfather</b> <span class="muted">${["ok", "error", "pending"].includes(r.fwd_status) ? "gesendet" : "wäre gesendet worden"}</span><pre>${esc(sent || "–")}</pre></div>` +
+    `<div><b>An Grainfather</b> <span class="muted">${SENT.includes(r.fwd_status) ? "gesendet" : "wäre gesendet worden"}</span><pre>${esc(sent || "–")}</pre></div>` +
     `<div><b>Grainfather-Antwort</b> <span class="muted">${r.fwd_at ? fmtTime(r.fwd_at) : ""}</span>` +
     `<pre>${r.fwd_status === "disabled" ? "Weiterleitung deaktiviert" : r.fwd_status === "skipped" ? "Nicht gesendet – " + esc(r.fwd_response) : esc(r.fwd_response ?? "(noch keine Antwort)")}</pre></div>` +
     `</div></td></tr>`;
@@ -1744,20 +1793,6 @@ function selection() {
   };
 }
 
-async function postJSON(url, body, method = "POST") {
-  const res = await fetch(url, { method, headers: { "Content-Type": "application/json" }, body: body === undefined ? undefined : JSON.stringify(body),
-    signal: withTimeout() }).catch((err) => { throw new Error(errorText(err)); });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(detailText(data, res.status));
-  return data;
-}
-// FastAPI errors: a string, or (validation) a list of {msg} objects.
-function detailText(data, status, fallback = `HTTP ${status}`) {
-  if (typeof data?.detail === "string") return data.detail;
-  if (Array.isArray(data?.detail)) return data.detail.map((d) => String(d.msg ?? d).replace(/^Value error, /, "")).join("; ");
-  return fallback;
-}
-
 // Human-readable scope of the selection; "broad" ones (no time bounds or all devices) need an extra confirmation.
 function selectionScope(sel = selection()) {
   const view = state.view === "all" ? "Alle Daten" : batchView() ? `Sud „${batchName(state.view)}“` : "Ansicht „Aktuell“";
@@ -1795,21 +1830,6 @@ async function updateSelection() {
   } catch (err) {
     if (seq === selSeq) $("selInfo").innerHTML = statusBadge("bad", "var(--critical)", `Auswahl konnte nicht gezählt werden: ${err.message}`);
   }
-}
-
-function showMsg(id, html) {
-  $(id).innerHTML = html ?? "";
-  $(id).hidden = !html;
-}
-
-// Mark an input as invalid with a message next to it (or clear it with an empty message).
-function fieldError(id, msg, focus = true) {
-  const input = $(id), err = $(id + "Err");
-  input.setAttribute("aria-invalid", String(Boolean(msg)));
-  err.textContent = msg ?? "";
-  err.hidden = !msg;
-  if (msg && focus) input.focus();
-  return !msg;
 }
 
 // Deleting a selection: show the exact scope; broad selections additionally require typing the count.
@@ -1880,16 +1900,6 @@ function syncAssignForm() {
   const endsCurrent = t !== "none" && t !== "new" && Number(t) === state.currentBatch && $("assignArchive").checked;
   $("assignHint").hidden = !endsCurrent;
   $("assignHint").innerHTML = endsCurrent ? statusBadge("warn", "var(--warning-ink)", "beendet den laufenden Sud") : "";
-}
-
-// Destructive buttons need a second click within 4 s.
-function confirmed(btn, question) {
-  if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.label; return true; }
-  btn.dataset.label = btn.textContent;
-  btn.dataset.armed = "1";
-  btn.textContent = question;
-  setTimeout(() => { if (btn.dataset.armed) { delete btn.dataset.armed; btn.textContent = btn.dataset.label; } }, 4000);
-  return false;
 }
 
 // Run a brew/selection request and reload; errors are shown in msgId, next to the control that triggered it.
@@ -2056,9 +2066,8 @@ async function recover() {
     hideBanner();
     return true;
   } catch (err) {
-    console.error(err);
     loadFailed = true;
-    showBanner(`Daten konnten nicht geladen werden: ${errorText(err)}`);
+    showLoadError(err);
     return false;
   }
 }
@@ -2117,7 +2126,7 @@ function connectEvents() {
   });
   on("reload", async (ev) => {
     applyBatches(JSON.parse(ev.data));
-    try { await loadDevices(); } catch (err) { return showBanner(`Daten konnten nicht geladen werden: ${errorText(err)}`); }
+    try { await loadDevices(); } catch (err) { return showLoadError(err); }
     await loadReadings();
   });
   on("update", (ev) => {
@@ -2161,10 +2170,7 @@ $("bannerRetry").addEventListener("click", async () => {
   $("bannerRetry").disabled = false;
 });
 
-// ---------- wiring ----------
-function setPressed(groupId, attr, value) {
-  for (const b of $(groupId).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset[attr] === String(value)));
-}
+// ---------- wiring & start ----------
 
 $("range").addEventListener("click", (ev) => {
   const b = ev.target.closest("button"); if (!b) return;
@@ -2216,8 +2222,8 @@ $("gfOn").addEventListener("change", (ev) => saveSettings({ forward_enabled: ev.
 $("gfNow").addEventListener("click", (ev) => sendNow(ev.currentTarget));
 $("gfInt").addEventListener("input", () => { fieldError("gfInt", ""); renderIntervalText(); });
 $("gfInt").addEventListener("change", (ev) => {
-  const raw = ev.target.value, v = Number(raw);
-  if (raw !== "" && Number.isInteger(v) && v >= 0 && v <= 86400) saveSettings({ forward_min_interval: v });
+  const v = intervalValue(ev.target.value);
+  if (v != null) saveSettings({ forward_min_interval: v });
   else fieldError("gfInt", "ganze Sekunden von 0 bis 86 400 eingeben", false);   // change also fires on blur: don't trap focus
 });
 $("gravFormula").addEventListener("input", () => { gravityDirty = true; updateGravityInfo(); });
@@ -2293,9 +2299,8 @@ setInterval(() => {   // keep the time window sliding
     await reloadAll();
     await loadCalibration();
   } catch (err) {
-    console.error(err);
     loadFailed = true;
-    showBanner(`Daten konnten nicht geladen werden: ${errorText(err)}`);
+    showLoadError(err);
   }
   connectEvents();
 })();
