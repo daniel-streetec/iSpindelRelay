@@ -138,7 +138,7 @@ select { border-color: var(--input-border); }
 button:disabled { opacity: .5; cursor: default; }
 .seg button:disabled { opacity: .45; }
 .batch-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 10px; font-size: 13px; }
-.batch-row > b { min-width: 120px; }
+.batch-row > b, .batch-row > label[for] { min-width: 110px; }
 .batch-row input[type=text], .batch-row input[type=datetime-local] { font: inherit; color: var(--text); background: var(--bg); border: 1px solid var(--input-border); border-radius: 6px; padding: 4px 8px; min-width: 0; }
 .batch-row input[type=text] { width: 180px; }
 .batch-row label { display: inline-flex; align-items: center; gap: 5px; color: var(--text-2); }
@@ -152,13 +152,27 @@ input[aria-invalid="true"] { border-color: var(--critical) !important; }
 .confirm input { font: inherit; color: var(--text); background: var(--surface); border: 1px solid var(--input-border); border-radius: 6px; padding: 3px 6px; }
 button.danger { color: var(--critical); }
 button.danger[data-armed] { background: var(--critical); color: var(--surface); border-color: var(--critical); }
-.actions { display: flex; flex-wrap: wrap; gap: 4px; }
+.actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }
 .actions button { padding: 2px 8px; font-size: 12px; }
-.menu { display: inline-flex; gap: 4px; }
+.menu { position: relative; }
 .menu summary { list-style: none; cursor: pointer; padding: 0 8px; font-size: 12px; line-height: 20px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface); }
 .menu summary::-webkit-details-marker { display: none; }
 .menu[open] summary { background: var(--text); color: var(--surface); }
-.menu .actions { padding-left: 8px; border-left: 1px solid var(--grid); }
+/* "⋯" opens a small popover with the less common actions. */
+.menu .actions { position: absolute; right: 0; top: calc(100% + 4px); z-index: 5; flex-direction: column; align-items: stretch; flex-wrap: nowrap;
+  min-width: 190px; padding: 6px; background: var(--surface); border: 1px solid var(--border); border-radius: 8px; box-shadow: 0 6px 20px rgba(0,0,0,.18); }
+.menu .actions button { text-align: left; }
+.batch-list { list-style: none; margin: 0; padding: 0; }
+.batch-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 8px 0; border-bottom: 1px solid var(--grid); }
+.batch-item:first-child { border-top: 1px solid var(--grid); }
+.batch-name { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
+.batch-name .status { font-weight: 400; }
+.batch-meta { grid-column: 1; color: var(--text-2); font-size: 12px; font-variant-numeric: tabular-nums; }
+.batch-item .actions { grid-column: 2; grid-row: 1 / span 2; justify-content: flex-end; }
+.new-batch { display: contents; }
+details.tools { margin-top: 12px; }
+details.tools > summary { cursor: pointer; color: var(--text-2); font-size: 13px; }
+details.tools[open] > summary { margin-bottom: 10px; }
 .card-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-bottom: 8px; }
 .card-head .hint { color: var(--text-3); font-size: 12px; }
 .card-head .push { margin-left: auto; }
@@ -398,56 +412,60 @@ pre { margin: 4px 0 8px; font: 12px/1.4 var(--mono); white-space: pre-wrap; word
   <section class="card">
     <div class="card-head">
       <h2>Sude &amp; Archiv</h2>
-      <span class="hint">archivierte Sude: in „Aktuell“ ausgeblendet</span>
     </div>
 
     <form class="batch-row" id="newBatchForm" novalidate>
-      <b>Laufender Sud</b>
-      <select id="curBatch" aria-label="Laufender Sud"></select>
-      <input type="text" id="newBatchName" placeholder="Name, z. B. IPA #3" maxlength="100" aria-label="Name neuer Sud" aria-describedby="newBatchNameErr">
-      <button type="submit" id="newBatch">Neuen Sud starten</button>
-      <span class="field-err" id="newBatchNameErr" hidden></span>
-      <span class="muted">neue Messwerte werden dem laufenden Sud zugeordnet</span>
+      <label for="curBatch"><b>Laufender Sud</b></label>
+      <select id="curBatch" aria-describedby="curBatchHint"></select>
+      <button type="button" id="newBatchOpen" aria-expanded="false" aria-controls="newBatchFields">Neuer Sud…</button>
+      <span class="sr-only" id="curBatchHint">neue Messwerte werden dem laufenden Sud zugeordnet</span>
+      <span class="new-batch" id="newBatchFields" hidden>
+        <input type="text" id="newBatchName" placeholder="Name, z. B. IPA #3" maxlength="100" aria-label="Name neuer Sud" aria-describedby="newBatchNameErr">
+        <button type="submit" id="newBatch">starten</button>
+        <button type="button" id="newBatchCancel">abbrechen</button>
+        <span class="field-err" id="newBatchNameErr" hidden></span>
+      </span>
     </form>
     <div class="batch-info msg" id="curMsg" role="status" hidden></div>
 
-    <div class="batch-row">
-      <b>Zeitraum wählen</b>
-      <label>von <input type="datetime-local" id="selFrom" step="1"></label>
-      <label>bis <input type="datetime-local" id="selTo" step="1"></label>
-      <button type="button" id="selChart">Zeitraum aus Diagramm</button>
-      <button type="button" id="selClear">Zeitgrenzen entfernen</button>
-      <label><input type="checkbox" id="selDevice" checked> nur <span id="selDeviceName">Gerät</span></label>
-    </div>
-    <div class="batch-info" id="selInfo" role="status">&nbsp;</div>
-
-    <form class="batch-row" id="assignForm" novalidate>
-      <b>Mit Auswahl:</b>
-      <select id="assignTarget" aria-label="Ziel-Sud"></select>
-      <input type="text" id="assignName" placeholder="Name neuer Sud" maxlength="100" aria-label="Name neuer Sud" aria-describedby="assignNameErr">
-      <label><input type="checkbox" id="assignArchive"> archivieren</label>
-      <button type="submit" id="assignBtn">Zuordnen</button>
-      <span class="field-err" id="assignNameErr" hidden></span>
-      <span id="assignHint" hidden></span>
-      <button type="button" id="deleteSel" class="danger push">Auswahl löschen…</button>
-    </form>
-    <div class="confirm" id="delConfirm" hidden>
-      <span id="delText"></span>
-      <label id="delTypeWrap">zur Bestätigung die Anzahl eintippen
-        <input type="text" id="delType" inputmode="numeric" autocomplete="off" style="width:90px"></label>
-      <button type="button" class="danger" id="delGo">endgültig löschen</button>
-      <button type="button" id="delCancel">abbrechen</button>
-    </div>
-    <div class="batch-info msg" id="assignMsg" role="status" hidden></div>
-
-    <div class="table-wrap">
-      <table>
-        <thead><tr><th>Sud</th><th>Zeitraum</th><th class="num">Datensätze</th><th>Status</th><th></th></tr></thead>
-        <tbody id="batchRows"></tbody>
-      </table>
-    </div>
-    <div class="empty" id="noBatches" hidden>Noch keine Sude angelegt.</div>
+    <ul class="batch-list" id="batchRows" aria-label="Sude"></ul>
+    <div class="empty" id="noBatches" hidden>Noch keine Sude angelegt. „Neuer Sud…“ startet einen; neue Messwerte werden ihm zugeordnet.</div>
     <div class="batch-info msg" id="batchMsg" role="status" hidden></div>
+
+    <details class="tools" id="selTools">
+      <summary>Daten zuordnen oder löschen</summary>
+      <div class="batch-row">
+        <b>Zeitraum</b>
+        <label>von <input type="datetime-local" id="selFrom" step="1"></label>
+        <label>bis <input type="datetime-local" id="selTo" step="1" aria-describedby="selToErr"></label>
+        <span class="field-err" id="selToErr" hidden></span>
+      </div>
+      <div class="batch-row">
+        <button type="button" id="selChart">aus Diagramm übernehmen</button>
+        <button type="button" id="selClear">Zeitgrenzen entfernen</button>
+        <label><input type="checkbox" id="selDevice" checked> nur <span id="selDeviceName">Gerät</span></label>
+      </div>
+      <div class="batch-info" id="selInfo" role="status">&nbsp;</div>
+
+      <form class="batch-row" id="assignForm" novalidate>
+        <b>Auswahl</b>
+        <select id="assignTarget" aria-label="Ziel-Sud"></select>
+        <input type="text" id="assignName" placeholder="Name neuer Sud" maxlength="100" aria-label="Name neuer Sud" aria-describedby="assignNameErr">
+        <label><input type="checkbox" id="assignArchive"> archivieren</label>
+        <button type="submit" id="assignBtn">zuordnen</button>
+        <span class="field-err" id="assignNameErr" hidden></span>
+        <span id="assignHint" hidden></span>
+        <button type="button" id="deleteSel" class="danger push">löschen…</button>
+      </form>
+      <div class="confirm" id="delConfirm" hidden>
+        <span id="delText"></span>
+        <label id="delTypeWrap">zur Bestätigung die Anzahl eintippen
+          <input type="text" id="delType" inputmode="numeric" autocomplete="off" style="width:90px"></label>
+        <button type="button" class="danger" id="delGo">endgültig löschen</button>
+        <button type="button" id="delCancel">abbrechen</button>
+      </div>
+      <div class="batch-info msg" id="assignMsg" role="status" hidden></div>
+    </details>
   </section>
   </aside>
   </div>
@@ -1335,32 +1353,32 @@ function renderBatches() {
 
   $("batchRows").innerHTML = state.batches.map((b) => {
     const status = b.id === state.currentBatch ? statusBadge("good", "var(--good)", "läuft")
-      : b.archived ? statusBadge("wait", "var(--text-3)", "archiviert") : '<span class="muted">aktiv</span>';
-    return `<tr data-batch="${b.id}"><td>${esc(b.name)}</td>` +
-      `<td data-cell="span">${batchSpan(b)}</td>` +
-      `<td class="num" data-cell="count">${b.count.toLocaleString("de-DE")}</td><td>${status}</td><td><div class="actions">` +
-      `<button data-act="show">anzeigen</button>` +
-      (b.archived ? `<button data-act="restore">wiederherstellen</button>` : `<button data-act="archive">archivieren</button>`) +
-      (b.id === state.currentBatch ? "" : `<button data-act="current">als laufend</button>`) +
+      : b.archived ? `<span title="in der Ansicht „Aktuell“ ausgeblendet, über das Ansicht-Menü abrufbar">${statusBadge("wait", "var(--text-3)", "archiviert")}</span>` : "";
+    return `<li class="batch-item" data-batch="${b.id}"><div class="batch-name"><span data-cell="name">${esc(b.name)}</span>${status}</div>` +
+      `<div class="batch-meta"><span data-cell="span">${batchSpan(b)}</span> · <span data-cell="count">${batchCount(b)}</span></div>` +
+      `<div class="actions"><button data-act="show">anzeigen</button>` +
       `<details class="menu"><summary aria-label="weitere Aktionen für „${esc(b.name)}“" title="weitere Aktionen">⋯</summary><div class="actions">` +
+      (b.id === state.currentBatch ? "" : `<button data-act="current">als laufenden Sud setzen</button>`) +
+      (b.archived ? `<button data-act="restore">wiederherstellen</button>` : `<button data-act="archive">archivieren</button>`) +
       `<button data-act="rename">umbenennen</button>` +
-      `<button data-act="dissolve" class="danger" title="Sud löschen, Datensätze bleiben ohne Zuordnung erhalten">auflösen</button>` +
+      `<button data-act="dissolve" class="danger" title="Sud löschen, Datensätze bleiben ohne Zuordnung erhalten">auflösen (Daten bleiben)</button>` +
       `<button data-act="purge" class="danger" title="Sud und alle seine Datensätze endgültig löschen">mit Daten löschen</button>` +
-      `</div></details></div></td></tr>`;
+      `</div></details></div></li>`;
   }).join("");
   $("noBatches").hidden = state.batches.length > 0;
 }
 
 const viewLabel = (b) => `${b.name} (${b.count.toLocaleString("de-DE")})${b.archived ? " · archiviert" : ""}`;
-const batchSpan = (b) => b.first ? `${fmtDate(b.first)} – ${fmtDate(b.last)}` : '<span class="muted">noch keine Daten</span>';
+const batchSpan = (b) => b.first ? `${fmtDate(b.first)} – ${fmtDate(b.last)}` : "noch keine Daten";
+const batchCount = (b) => `${b.count.toLocaleString("de-DE")} Datensätze`;
 
 // Live update of one brew: only the counter/period cells and labels change, so a running
 // rename, an armed delete button or an open dropdown is left alone.
 function updateBatchRow(b) {
-  const tr = document.querySelector(`#batchRows tr[data-batch="${b.id}"]`);
-  if (tr) {
-    tr.querySelector('[data-cell="span"]').innerHTML = batchSpan(b);
-    tr.querySelector('[data-cell="count"]').textContent = b.count.toLocaleString("de-DE");
+  const li = document.querySelector(`#batchRows [data-batch="${b.id}"]`);
+  if (li) {
+    li.querySelector('[data-cell="span"]').textContent = batchSpan(b);
+    li.querySelector('[data-cell="count"]').textContent = batchCount(b);
   }
   const opt = [...$("view").options].find((o) => o.value === String(b.id));
   if (opt) opt.textContent = viewLabel(b);
@@ -1412,11 +1430,29 @@ $("curBatch").addEventListener("change", (ev) => {
   batchAction(() => id ? postJSON(`/api/batches/${id}`, { current: true }, "PATCH")
     : state.currentBatch != null ? postJSON(`/api/batches/${state.currentBatch}`, { current: false }, "PATCH") : null, "curMsg");
 });
+function showNewBatch(open) {
+  $("newBatchFields").hidden = !open;
+  $("newBatchOpen").hidden = open;
+  $("newBatchOpen").setAttribute("aria-expanded", String(open));
+  fieldError("newBatchName", "", false);
+  if (open) $("newBatchName").focus(); else { $("newBatchName").value = ""; $("newBatchOpen").focus(); }
+}
+$("newBatchOpen").addEventListener("click", () => showNewBatch(true));
+$("newBatchCancel").addEventListener("click", () => showNewBatch(false));
+$("newBatchName").addEventListener("keydown", (ev) => { if (ev.key === "Escape") showNewBatch(false); });
+// Brew "⋯" menus: close when clicking elsewhere or with Escape; only one open at a time.
+document.addEventListener("click", (ev) => {
+  for (const m of document.querySelectorAll("details.menu[open]")) if (!m.contains(ev.target)) m.open = false;
+});
+document.addEventListener("keydown", (ev) => {
+  const m = ev.key === "Escape" && document.activeElement?.closest("details.menu[open]");
+  if (m) { m.open = false; m.querySelector("summary").focus(); }
+});
 $("newBatchForm").addEventListener("submit", (ev) => {
   ev.preventDefault();
   const name = $("newBatchName").value.trim();
   if (!fieldError("newBatchName", name ? "" : "Bitte einen Namen für den Sud eingeben")) return;
-  batchAction(async () => { const d = await postJSON("/api/batches", { name, current: true }); $("newBatchName").value = ""; return d; }, "curMsg");
+  batchAction(async () => { const d = await postJSON("/api/batches", { name, current: true }); showNewBatch(false); return d; }, "curMsg");
 });
 for (const id of ["newBatchName", "assignName", "calTilt", "calValue"]) $(id).addEventListener("input", () => fieldError(id, ""));
 for (const id of ["selFrom", "selTo", "selDevice"]) $(id).addEventListener("change", updateSelection);
@@ -1463,7 +1499,7 @@ $("delGo").addEventListener("click", () => {
 });
 $("batchRows").addEventListener("click", (ev) => {
   const btn = ev.target.closest("button"); if (!btn) return;
-  const id = Number(btn.closest("tr").dataset.batch), b = state.batches.find((x) => x.id === id);
+  const id = Number(btn.closest("[data-batch]").dataset.batch), b = state.batches.find((x) => x.id === id);
   switch (btn.dataset.act) {
     case "show":
       state.view = id; savePref("view", id); renderViewSelect(); loadReadings();
@@ -1474,8 +1510,8 @@ $("batchRows").addEventListener("click", (ev) => {
     case "current": return batchAction(() => postJSON(`/api/batches/${id}`, { current: true }, "PATCH"), "batchMsg");
     case "rename": {
       btn.closest("details").open = false;
-      const td = btn.closest("tr").firstElementChild;
-      td.innerHTML = `<input type="text" maxlength="100" value="${esc(b.name)}" aria-label="Neuer Name" style="width:160px">`;
+      const td = btn.closest("[data-batch]").querySelector('[data-cell="name"]');
+      td.innerHTML = `<input type="text" maxlength="100" value="${esc(b.name)}" aria-label="Neuer Name" style="width:min(100%, 220px)">`;
       const input = td.firstElementChild;
       input.focus(); input.select();
       // Enter/Escape re-render the row, which can fire blur as well: only the first call counts.
