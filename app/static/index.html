@@ -204,7 +204,7 @@ details.tools[open] > summary { margin-bottom: 10px; }
 .zoom-sel { position: absolute; pointer-events: none; background: color-mix(in srgb, var(--series) 14%, transparent);
   border-left: 1px solid var(--series); border-right: 1px solid var(--series); }
 @media (pointer: fine) { #chart { cursor: crosshair; } }
-.zoom-note button.link { color: var(--text-2); }
+.zoom-note button.link { color: var(--text-2); padding: 4px 0; }
 #chart { display: block; width: 100%; height: 320px; touch-action: pan-y; user-select: none; -webkit-user-select: none; }
 #chart text { fill: var(--text-3); font-size: 11px; font-variant-numeric: tabular-nums; }
 .empty { color: var(--text-3); padding: 20px 0; text-align: center; }
@@ -320,7 +320,7 @@ details.card > summary, .calib > summary, details.tools > summary { min-height: 
       <span class="view-badge" id="viewBadge" hidden></span>
     </div>
     <div class="controls">
-      <select id="view" aria-label="Ansicht"></select>
+      <select id="view" aria-label="Ansicht" title="„Aktuell“ blendet archivierte Sude aus"></select>
       <select id="device" aria-label="Gerät"></select>
       <div class="seg" id="range" role="group" aria-label="Zeitraum">
         <button data-h="6">6 h</button>
@@ -788,7 +788,7 @@ function applyBatches(data) {
 }
 
 function renderViewSelect() {
-  const opts = [`<option value="active">Aktuell (ohne Archiv)</option>`, `<option value="all">Alle Daten</option>`];
+  const opts = [`<option value="active">Aktuell</option>`, `<option value="all">Alle Daten (inkl. Archiv)</option>`];
   if (state.batches.length) {
     opts.push(`<optgroup label="Sud">` + state.batches.map((b) =>
       `<option value="${b.id}">${esc(viewLabel(b))}</option>`).join("") + `</optgroup>`);
