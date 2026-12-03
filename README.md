@@ -107,14 +107,32 @@ Woher die Gravity kommt, ist ein Schalter im Dashboard:
   Rolle mehr. Syntax wie in der iSpindel: Zahlen, `tilt`, `temp`, `+ - * / ^` und Klammern; die Formel muss SG
   liefern. Ohne Winkel im Datensatz oder bei einem Rechenfehler wird der Wert der iSpindel verwendet.
 
-Änderungen gelten ab dem nächsten Empfang, bereits geloggte Werte bleiben unverändert. Geloggt werden beide Werte
-(`gravity` = iSpindel, `gravity_corr` = verwendet) sowie der tatsächlich gesendete JSON-Body.
+Änderungen gelten ab dem nächsten Empfang, bereits geloggte Werte bleiben unverändert (siehe *Gravity neu berechnen*).
+Geloggt werden beide Werte (`gravity` = iSpindel, roh; `gravity_corr` = verwendet) sowie der tatsächlich gesendete
+JSON-Body.
+
+**Temperaturausgleich @20 °C** (Schalter „Temperatur“ in der Grainfather-Karte, Standard an): Die Hydrometer-Kennlinie
+bringt jeden Wert auf 20 °C (Standard-Hydrometer-Korrektur, Temperatur aus dem Datensatz). Eine andere Gärtemperatur
+ändert die Gravity dadurch nicht. Der Ausgleich passiert genau einmal beim Empfang; `gravity_corr` ist dann „SG @20 °C“
+und gilt überall gleich: Kachel, Diagramm, Tabelle, CSV, Grainfather, SW, Vergärungsgrad, Alkohol und Ausreißer-Suche.
+Das gilt für die eigene Formel wie für den Wert der iSpindel (`gravity` bleibt roh gespeichert). Wo ein Wert
+ausgeglichen ist, steht „@20 °C“ dabei, der Rohwert heißt „iSpindel, roh“. Ohne Temperatur im Datensatz bleibt der
+Wert unkorrigiert. Ausgeschaltet bleiben alle Werte unkorrigiert; bestehende Datensätze folgen einem Umschalten erst
+mit *Gravity neu berechnen*. Beim ersten Start einer neueren Version werden bestehende Werte einmalig auf @20 °C
+gebracht (manuelle Korrekturen bleiben, wie eingegeben). Ob Grainfather selbst zusätzlich ausgleicht, ist nicht
+dokumentiert; falls ja, den Schalter ausschalten.
 
 **Kalibrieren (optional):** Referenzmessungen eintragen (Winkel + Hydrometer-/Refraktometer-Wert in SG oder °P, z. B.
 Wasser = 1,000 SG; den Winkel gibt es per Klick auf eine Tabellenzeile). Angenommen werden 0,950–1,200 SG bzw.
 0–40 °P, typische Verwechslungen (1050 statt 1,050, SG-Wert als °P) werden gemeldet. Der Relay berechnet daraus ein
 Polynom 1. bis 3. Grades (kleinste Quadrate) und zeigt, wie gut es passt („passt auf ±0,0006 SG“). *Formel
 übernehmen* setzt es nur ins Formelfeld; aktiv wird es erst mit *Speichern*. Die Punkte bleiben gespeichert.
+
+**Temperatur beim Kalibrieren:** Der Referenzwert wird so eingetragen, wie er an der Spindel abgelesen wird (z. B.
+4 °P bei 27 °C). Winkel und Temperatur kommen per *letzter Winkel* bzw. Button in der Datenzeile von der iSpindel
+(leer = 20 °C); die Tabelle zeigt den Wert @20 °C (z. B. 4,3 °P). Weil Hydrometer und iSpindel in derselben Flüssigkeit
+bei derselben Temperatur messen, wird die Formel auf den abgelesenen Wert gefittet; der Temperaturausgleich (s. o.)
+macht daraus beim Empfang den Wert @20 °C. So stimmt die Kurve bei jeder Gärtemperatur.
 
 ## Dashboard
 
@@ -126,14 +144,13 @@ Polynom 1. bis 3. Grades (kleinste Quadrate) und zeigt, wie gut es passt („pas
   von der Einheit, die Grainfather bekommt. Dazu, ob die Gärung noch läuft: Änderung in 24 h bzw. „stabil seit …“
   (mindestens 24 h weniger als 0,001 SG Bewegung). Trend und „stabil“ beziehen sich auf den gewählten Zeitraum.
 - Für den Sud des neuesten Messwerts: **SW** (Stammwürze), scheinbarer Vergärungsgrad und **≈ % vol** (geschätzter
-  Alkohol). Alle Werte sind temperaturkorrigiert auf 20 °C (Standard-Hydrometer-Korrektur; ohne Temperatur
-  unkorrigiert). SW ist je Sud wählbar (Klick auf „SW“ oder Sud-Menü „⋯“ → *Stammwürze …*):
+  Alkohol). Alle Werte gelten @20 °C (Temperaturausgleich, siehe oben). SW ist je Sud wählbar (Klick auf „SW“ oder Sud-Menü „⋯“ → *Stammwürze …*):
   **automatisch** (Standard) = Median der Werte aus den ersten 2 h des Sudes – spätere Werte zählen nicht, weil
   CO₂-Bläschen und Kräusen die iSpindel zu Gärbeginn anheben; solange der Sud noch keine 2 h Daten hat, steht
   „vorläufig“ dabei. **manuell** = gemessener Wert (Refraktometer, Spindel), eingegeben in der Anzeige-Einheit
   (0,950–1,200 SG bzw. 0–40 °P). „Aktuell“ ist der neueste, mit einem gleitenden Median über 5 Messwerte geglättete
-  Wert; Alkohol = 76,08 · (SW − SG) / (1,775 − SW) · SG / 0,794. An Grainfather geht weiterhin der unkorrigierte
-  Wert. In einer archivierten Sud-Ansicht: Werte am Sud-Ende.
+  Wert; Alkohol = 76,08 · (SW − SG) / (1,775 − SW) · SG / 0,794. In einer archivierten Sud-Ansicht: Werte am
+  Sud-Ende.
 - **Letzter Empfang**, wann der nächste fällig bzw. wie lange er überfällig ist, und **RSSI aktuell** (gut ≥ −67,
   ok ≥ −75, schwach ≥ −85, darunter kritisch). Beides gilt unabhängig vom Zeitraum; ein Datensatz mit fehlenden
   Feldern überschreibt nicht den zuletzt bekannten RSSI bzw. das Intervall.
@@ -163,7 +180,7 @@ beim aktuellen Wert der Kachel) in voller Farbe gezeichnet, die Rohdaten bleiben
 sichtbar. Der Tooltip zeigt den Rohwert und daneben gedämpft den geglätteten. Aus = nur Rohdaten.
 
 **Ausreißer finden** (rechts über dem Diagramm) prüft Gravity im gezeigten Bereich (Gerät, Ansicht, Zeitraum bzw.
-Zoom) mit einem Hampel-Filter: Ein Wert ist auffällig, wenn er temperaturkorrigiert weiter als 3 MAD (mindestens
+Zoom) mit einem Hampel-Filter: Ein Wert ist auffällig, wenn er weiter als 3 MAD (mindestens
 0,0015 SG) vom Median der 7 umliegenden Messwerte abweicht. Die Kandidaten sind im Diagramm rot umkreist und unter
 dem Diagramm aufgelistet (Zeit, Wert, erwarteter Wert, Abweichung; Klick auf die Zeit zoomt hin). Je Kandidat oder
 für alle: *ignorieren*, *korrigieren* (vorbelegt mit dem erwarteten Wert) oder *löschen*. Das Panel lässt sich
@@ -196,6 +213,10 @@ Grainfather gesendete Werte bleiben dort erhalten.
   Ansicht) einem neuen oder bestehenden Sud zuordnen (optional gleich archivieren) oder löschen. Vor dem Löschen wird
   der genaue Umfang angezeigt; ohne Zeitgrenzen oder für alle Geräte muss die Anzahl eingetippt werden. Hat sich die
   Auswahl inzwischen geändert, lehnt der Server das Löschen ab.
+- **Gravity neu berechnen**: Rechnet die Gravity der Auswahl mit der aktuellen Quelle (eigene Formel aus Winkel und
+  Temperatur, oder Wert der iSpindel) und dem aktuellen Temperaturausgleich neu, z. B. nach einer neuen Kalibrierung für
+  den laufenden Sud. Bei der eigenen Formel bleiben Datensätze ohne Winkel unverändert, ebenso Markierungen und
+  Korrekturwerte. Was bereits an Grainfather gesendet wurde, ändert sich nicht.
 - `RETENTION_DAYS` löscht nur Messwerte, die **keinem Sud** zugeordnet sind.
 
 **Layout**: Ab 1600 px stehen Grainfather und Sude rechts neben Diagramm und Tabelle, ab 2200 px ist die Schrift eine
@@ -244,13 +265,13 @@ Hinweise für automatisierte Tests (Testserver, Fake-Device, UI-Prüfung) stehen
 | `POST` | `/api/outliers` | Ausreißer-Kandidaten einer Auswahl (`{since, until, device, view}`): `id`, `received_at`, `value`, `expected`, `deviation` |
 | `GET` | `/api/devices` | bekannte Geräte mit neuesten Werten |
 | `GET` | `/api/config` | Konfiguration und Weiterleitungsstatus |
-| `PUT` | `/api/settings` | `forward_enabled`, `forward_min_interval`, `gravity_mode`, `gravity_formula`, `grainfather_unit`, `display_unit` (Dashboard: `SG`/`P`) (alle optional) |
+| `PUT` | `/api/settings` | `forward_enabled`, `forward_min_interval`, `gravity_mode`, `gravity_formula`, `grainfather_unit`, `display_unit` (Dashboard: `SG`/`P`), `temp_compensation` (alle optional) |
 | `POST` | `/api/forward/now` | `{"device": …}`: letzten Datensatz sofort senden |
 | `POST` | `/api/gravity/preview` | Formel an einem Winkel ausrechnen |
-| `GET`/`PUT` | `/api/gravity/calibration` | Kalibrierpunkte |
+| `GET`/`PUT` | `/api/gravity/calibration` | Kalibrierpunkte (`tilt`, `value`, `unit`, `note`, optional `temp` in °C) |
 | `POST` | `/api/gravity/fit` | Polynom durch Kalibrierpunkte |
 | `GET`/`POST` | `/api/batches` | Sude auflisten / anlegen |
 | `PATCH`/`DELETE` | `/api/batches/{id}` | umbenennen, archivieren, laufend setzen, Stammwürze (`og_mode` = `auto`/`manual`, `og` + `og_unit` = `SG`/`P`) / löschen (`?with_readings=true`) |
-| `POST` | `/api/selection/count`, `/assign`, `/delete` | Auswahl (Zeitraum, Gerät, Ansicht) zählen, einem Sud zuordnen, löschen |
+| `POST` | `/api/selection/count`, `/assign`, `/delete`, `/recalculate` | Auswahl (Zeitraum, Gerät, Ansicht) zählen, einem Sud zuordnen, löschen, Gravity neu berechnen |
 | `GET` | `/api/events` | Server-Sent Events (`reading`, `update`, `settings`, `reload`, `resync`, `ping`) |
 | `GET` | `/healthz` | Healthcheck |

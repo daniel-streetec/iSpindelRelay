@@ -19,7 +19,7 @@ Dienste.
 ```
 iSpindel ──POST /<beliebig>──▶ ingest()
                                  │ extract_fields()          JSON → Spalten (case-insensitive)
-                                 │ GravityPolicy.convert()   gravity_corr + Body für Grainfather (SG/,SG oder °P)
+                                 │ GravityPolicy.convert()   gravity_corr (SG @20 °C) + Body für Grainfather (SG/,SG oder °P)
                                  │ ForwardPolicy.decide()    Master-Switch, Drosselung → pending | skipped
                                  ▼
                           Database.insert_reading()  ──▶ Broker: "reading" (+ "settings")
@@ -41,22 +41,30 @@ Broker ──SSE /api/events──▶ Dashboard (patcht seinen Zustand, lädt be
   durchgehen. „Jetzt senden“ (`/api/forward/now`) umgeht Schalter und Drosselung, setzt aber `last_attempt`.
 - **Neustart während einer Weiterleitung**: Beim Start werden hängende `pending` auf `error` gesetzt.
 - **Gravity**: `GravityPolicy.compute()` nimmt im Modus `formula` die eigene Formel (Fallback: Wert der iSpindel),
-  sonst den Wert der iSpindel. `convert()` schreibt `gravity` und den Namen (`,SG`-Suffix) in eine Kopie des Payloads.
+  sonst den Wert der iSpindel, und gleicht das Ergebnis mit `compensate()` auf 20 °C aus (`temp_correct()` mit
+  Temperatur und Einheit des Datensatzes; Schalter `temp_compensation`, Standard an). Das ist die einzige Stelle des
+  Ausgleichs: `gravity_corr` ist SG @20 °C, alles Nachgelagerte (Anzeige, Grainfather, SW/Alkohol, Ausreißer-Suche)
+  liest nur noch diesen Wert. Beim ersten Start einer neueren Version bringt `Database._migrate_temp_compensation()`
+  bestehende `gravity_corr`-Werte einmalig auf @20 °C (Flag `temp_comp_migrated`). `convert()` schreibt `gravity` und den Namen (`,SG`-Suffix) in eine Kopie des Payloads.
   Kalibrierung: `fit_polynomial()` (Normalgleichungen, Gauß) und `format_polynomial()` (Dezimalschreibweise); die
-  Formel wird erst mit „Speichern“ aktiv.
+  Formel wird erst mit „Speichern“ aktiv. Ein Kalibrierpunkt hat optional `temp` (°C, von der iSpindel); gefittet wird auf den
+  abgelesenen Wert (Hydrometer und iSpindel messen bei derselben Temperatur), `sg20`/`fit20` in `/api/gravity/fit` sind
+  die mit `temp_correct()` auf 20 °C korrigierten Werte; beim Empfang macht `compensate()` daraus SG @20 °C.
+  `/api/selection/recalculate` setzt `gravity_corr` einer Auswahl neu (`Database.recalculate_gravity()` mit
+  `GravityPolicy.compute()`); `fwd_payload`, Markierungen und Korrekturwerte bleiben.
 - **Sude**: `settings.current_batch_id` ist der laufende Sud, neue benannte Readings bekommen dessen `batch_id`.
   Archivierte Sude sind in der Ansicht `active` ausgeblendet. `/api/batches` liefert je Sud `og`, `sg` und `abv`:
-  alle Werte des Sudes werden mit `temp_correct()` auf 20 °C korrigiert. `og_auto` ist der Median der ersten
+  die gespeicherten Werte (SG @20 °C) werden nicht noch einmal korrigiert. `og_auto` ist der Median der ersten
   `OG_WINDOW` (2 h) ab dem ersten Wert (`og_preliminary`, solange es noch keinen späteren Wert gibt); `og` ist bei
   `og_mode = manual` der eingegebene `og_manual`, sonst `og_auto`. `sg` ist der neueste per `rolling_median()`
-  (5 Werte) geglättete Wert, `abv` daraus (`gravity.abv()`). Nur Anzeige, die Weiterleitung bleibt unkorrigiert.
+  (5 Werte) geglättete Wert, `abv` daraus (`gravity.abv()`).
   Änderungen an Suden/Auswahl und gelöschte Datensätze (`DELETE /api/readings/{id}`, `/api/selection/delete`) senden
   `reload` mit der neuen Sud-Liste; alle Dashboards laden dann Datensätze und Sud-Werte neu.
 - **Markierungen**: `flag = ignored` nimmt einen Datensatz aus allen Berechnungen (`NOT_IGNORED`), bei
   `corrected` zählt `gravity_corrected` statt des gemessenen Werts (`GRAVITY_SQL`). Die Originalwerte bleiben
   stehen, die Weiterleitung ist nicht betroffen. Im Dashboard legt `applyFlag()` den korrigierten Wert beim Laden in
   `gravity_corr` (gemessen: `gravity_orig`). `/api/outliers` sucht mit `gravity.hampel()` (Fenster 7, 3 MAD,
-  mindestens 0,0015 SG) in der temperaturkorrigierten Gravity; Markieren und Löschen senden `reload`.
+  mindestens 0,0015 SG) in der Gravity (@20 °C); Markieren und Löschen senden `reload`.
 - **Retention**: nach jedem Ingest werden Readings ohne Sud gelöscht, die älter als `RETENTION_DAYS` sind.
 
 ## Datenbank
@@ -64,13 +72,14 @@ Broker ──SSE /api/events──▶ Dashboard (patcht seinen Zustand, lädt be
 ```
 readings   id, received_at, remote_addr, path, raw,
            device_name, device_id, angle, temperature, temp_units, battery,
-           gravity (iSpindel), gravity_corr (verwendet), interval, rssi,
+           gravity (iSpindel, roh), gravity_corr (verwendet, SG @20 °C), interval, rssi,
            fwd_status (pending|ok|error|skipped|disabled), fwd_http, fwd_ms, fwd_response, fwd_at, fwd_payload,
            batch_id → batches.id (NULL = ohne Sud),
            flag (NULL|ignored|corrected), gravity_corrected (SG, bei flag = corrected)
 batches    id, name, created_at, archived, og_mode (NULL|auto|manual), og_manual (SG)
 settings   key, value   (forward_enabled, forward_min_interval, gravity_mode, gravity_formula,
-                         grainfather_unit, display_unit, calibration_points (JSON), current_batch_id)
+                         grainfather_unit, display_unit, temp_compensation, temp_comp_migrated,
+                         calibration_points (JSON), current_batch_id)
 ```
 
 Neue Spalten kommen über `MIGRATIONS` bzw. `BATCH_MIGRATIONS` in `db.py` (`ALTER TABLE` beim Start). Einstellungen aus dem Dashboard liegen in

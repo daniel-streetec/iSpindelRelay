@@ -209,6 +209,8 @@ class GravityPolicy:
         self.display_unit = stored.get("display_unit", "SG")
         if self.display_unit not in UNITS:
             self.display_unit = "SG"
+        # Every gravity the relay stores, shows and sends is corrected to REFERENCE_TEMP_C (default on).
+        self.temp_comp = stored.get("temp_compensation", "1") != "0"
         self.formula_text = ""
         self._formula: Formula | None = None
         try:
@@ -231,10 +233,10 @@ class GravityPolicy:
 
     def as_dict(self) -> dict:
         return {"gravity_mode": self.mode, "gravity_formula": self.formula_text, "grainfather_unit": self.unit,
-                "display_unit": self.display_unit}
+                "display_unit": self.display_unit, "temp_compensation": self.temp_comp}
 
     def update(self, formula: str | None, unit: str | None, mode: str | None = None,
-               display_unit: str | None = None) -> None:
+               display_unit: str | None = None, temp_compensation: bool | None = None) -> None:
         """Raises ValueError for an invalid formula, unit or mode; nothing is changed then."""
         if any(u is not None and u not in UNITS for u in (unit, display_unit)):
             raise ValueError(f"Einheit muss eine von {', '.join(UNITS)} sein")
@@ -257,13 +259,26 @@ class GravityPolicy:
         if display_unit is not None:
             self.display_unit = display_unit
             self._db.set_setting("display_unit", display_unit)
+        if temp_compensation is not None:
+            self.temp_comp = temp_compensation
+            self._db.set_setting("temp_compensation", "1" if temp_compensation else "0")
 
     def set_calibration(self, points: list[dict]) -> None:
         self.calibration = points
         self._db.set_setting("calibration_points", json.dumps(points))
 
+    def compensate(self, sg: float | None, temperature: float | None, units: str | None) -> float | None:
+        """SG @20 °C if the compensation is on (and the reading has a temperature), else unchanged."""
+        if sg is None or not self.temp_comp:
+            return sg
+        return temp_correct(sg, temperature, units)
+
     def compute(self, fields: dict[str, Any]) -> tuple[float | None, str | None]:
-        """Corrected gravity in SG and, if the formula could not be applied, the reason."""
+        """Gravity in SG (@20 °C with the compensation on) and, if the formula could not be applied, the reason."""
+        value, note = self._raw_gravity(fields)
+        return self.compensate(value, fields.get("temperature"), fields.get("temp_units")), note
+
+    def _raw_gravity(self, fields: dict[str, Any]) -> tuple[float | None, str | None]:
         device = fields.get("gravity")
         if self.mode == "device" or self._formula is None:
             return device, None

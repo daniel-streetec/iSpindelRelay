@@ -12,7 +12,7 @@ from app.gravity import (abv, compile_formula, fit_polynomial, format_polynomial
 from app.main import create_app, extract_fields
 
 PAYLOAD = {
-    "name": "iSpindel000", "ID": 1234567, "token": "", "angle": 45.1, "temperature": 20.5,
+    "name": "iSpindel000", "ID": 1234567, "token": "", "angle": 45.1, "temperature": 20.0,
     "temp_units": "C", "battery": 3.9, "gravity": 1.042, "interval": 900, "RSSI": -71,
 }
 GF_URL = "http://community.grainfather.com/iot/abcd-efgh-ijkl/ispindel"
@@ -338,6 +338,94 @@ def test_calibration_api(client):
     linear = client.post("/api/gravity/fit", json={"points": points, "degree": 1}).json()
     assert linear["rmse"] > 0
     assert client.post("/api/gravity/fit", json={"points": points[:1], "degree": 1}).status_code == 422
+
+
+def test_calibration_point_temperature_corrects_display_only(client):
+    # Water read as 1.000 at 28 °C: the formula is fitted to the reading, the 20 °C value is added for display
+    points = [{"tilt": 25.0, "value": 1.0, "temp": 28.0}, {"tilt": 45.0, "value": 1.040}, {"tilt": 60.0, "value": 1.080}]
+    saved = client.put("/api/gravity/calibration", json={"points": points}).json()["points"]
+    assert saved[0]["temp"] == 28.0 and "temp" not in saved[1]
+
+    fit = client.post("/api/gravity/fit", json={"points": points, "degree": 2}).json()
+    first = fit["residuals"][0]
+    assert compile_formula(fit["formula"])(25.0) == pytest.approx(1.0, abs=1e-5)
+    assert first["sg20"] == pytest.approx(temp_correct(1.0, 28.0)) and first["sg20"] > 1.0
+    assert first["fit20"] == pytest.approx(temp_correct(first["fit"], 28.0))
+    assert fit["residuals"][1]["sg20"] == fit["residuals"][1]["sg"]            # no temperature: unchanged
+    assert client.put("/api/gravity/calibration", json={"points": [{**points[0], "temp": 150}]}).status_code == 422
+
+
+def test_recalculate_selection_uses_current_formula(tmp_path):
+    with make_client(tmp_path, formula=FORMULA) as client:
+        client.app_db_path = tmp_path / "test.db"
+        a, b = post_at(client, 1000, angle=40.0), post_at(client, 2000, angle=50.0)
+        c = post_at(client, 3000)
+        client.post("/ispindel", json={"name": "iSpindel000", "gravity": 1.01})     # no angle: stays as it is
+        client.post("/api/readings/flags", json={"items": [{"id": c, "flag": "corrected", "gravity": 1.020}]})
+
+        # a different formula takes effect only for new readings until the old ones are recalculated
+        new_formula = "1+0.001*tilt"
+        client.put("/api/settings", json={"gravity_formula": new_formula})
+        by_id = lambda: {r["id"]: r for r in client.get("/api/readings", params={"hours": 0}).json()}   # noqa: E731
+        assert by_id()[a]["gravity_corr"] == pytest.approx(expected_sg(40.0))
+
+        assert client.post("/api/selection/recalculate", json={"until": 2500, "expected_count": 1}).status_code == 409
+        resp = client.post("/api/selection/recalculate", json={"until": 2500, "expected_count": 2}).json()
+        assert resp["recalculated"] == 2 and resp["skipped"] == 0
+        assert by_id()[a]["gravity_corr"] == pytest.approx(1.04) and by_id()[b]["gravity_corr"] == pytest.approx(1.05)
+        assert by_id()[c]["gravity_corr"] == pytest.approx(expected_sg(PAYLOAD["angle"]))   # outside the selection
+
+        resp = client.post("/api/selection/recalculate", json={}).json()
+        assert resp["recalculated"] == 3 and resp["skipped"] == 1
+        rows = by_id()
+        assert rows[c]["gravity_corr"] == pytest.approx(1 + 0.001 * PAYLOAD["angle"])
+        assert rows[c]["gravity_corrected"] == 1.020 and rows[c]["flag"] == "corrected"     # manual correction stays
+
+
+def test_temperature_compensation_is_applied_once_and_switchable(tmp_path):
+    seen = {}
+    warm = {**PAYLOAD, "temperature": 27.0}
+    with make_client(tmp_path, GF_URL, capture_handler(seen), formula=FORMULA) as client:
+        assert client.get("/api/config").json()["temp_compensation"] is True
+        client.post("/ispindel", json=warm)
+        row = client.get("/api/readings").json()[0]
+        # stored, shown and sent: formula value @20 °C; the iSpindel's own value stays raw
+        assert row["gravity_corr"] == pytest.approx(temp_correct(expected_sg(45.1), 27.0))
+        assert row["gravity_corr"] > expected_sg(45.1) and row["gravity"] == 1.042
+        assert seen["body"]["gravity"] == round(row["gravity_corr"], 4)
+
+        preview = client.post("/api/gravity/preview", json={"formula": FORMULA, "angle": 45.1, "temperature": 27.0}).json()
+        assert preview["sg"] == pytest.approx(row["gravity_corr"]) and preview["raw_sg"] == pytest.approx(expected_sg(45.1))
+
+        # device mode is compensated the same way
+        client.put("/api/settings", json={"gravity_mode": "device"})
+        client.post("/ispindel", json=warm)
+        assert client.get("/api/readings").json()[1]["gravity_corr"] == pytest.approx(temp_correct(1.042, 27.0))
+
+        # switched off: new readings stay raw, existing ones follow after a recalculation
+        assert client.put("/api/settings", json={"temp_compensation": False}).json()["temp_compensation"] is False
+        client.post("/ispindel", json=warm)
+        assert client.get("/api/readings").json()[2]["gravity_corr"] == 1.042
+        client.post("/api/selection/recalculate", json={})
+        assert [r["gravity_corr"] for r in client.get("/api/readings").json()] == [1.042] * 3
+
+    with make_client(tmp_path) as client:                                    # persisted
+        assert client.get("/api/config").json()["temp_compensation"] is False
+
+
+def test_old_readings_are_compensated_once(tmp_path):
+    path = tmp_path / "test.db"
+    with make_client(tmp_path) as client:
+        client.post("/ispindel", json={**PAYLOAD, "temperature": 27.0})
+    conn = sqlite3.connect(path)
+    conn.execute("DELETE FROM settings WHERE key = 'temp_comp_migrated'")        # as before the compensation existed
+    conn.execute("UPDATE readings SET gravity_corr = 1.042")
+    conn.commit()
+    conn.close()
+    expected = temp_correct(1.042, 27.0)
+    for _ in range(2):                                                         # the second start must not correct again
+        with make_client(tmp_path) as client:
+            assert client.get("/api/readings").json()[0]["gravity_corr"] == pytest.approx(expected)
 
 
 def test_send_now_ignores_throttle_and_uses_current_formula(tmp_path):

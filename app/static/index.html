@@ -436,7 +436,7 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
   /* Calibration point: angle | "letzter Winkel", reference | unit, note, add - two columns instead of ragged wrapping */
   #calAdd { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   #calAdd input, #calAdd select { width: 100% !important; }
-  #calNote, #calAdd [type=submit], #calAdd .field-err { grid-column: 1 / -1; }
+  #calTemp, #calNote, #calAdd [type=submit], #calAdd .field-err { grid-column: 1 / -1; }
   /* Brew tools: one label per line */
   details.tools .batch-row > b { flex-basis: 100%; }
   details.tools .batch-row > label { flex: 1 1 140px; }
@@ -528,7 +528,7 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
       <h2 id="chartTitle">RSSI (dBm)</h2>
       <div class="seg" id="metric" role="group" aria-label="Messgröße">
         <button data-m="gravity_corr" title="der Wert, der angezeigt und an Grainfather gesendet wird">Gravity</button>
-        <button data-m="gravity" title="der Wert, den die iSpindel selbst gemeldet hat"><span class="d-only">Gravity (</span>iSpindel<span class="d-only">)</span></button>
+        <button data-m="gravity" title="der Wert, den die iSpindel selbst gemeldet hat, ohne Temperaturausgleich"><span class="d-only">Gravity (</span>iSpindel<span class="d-only">, roh)</span></button>
         <button data-m="temperature">Temperatur</button>
         <button data-m="rssi">RSSI</button>
         <button data-m="angle">Winkel</button>
@@ -570,7 +570,7 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
       <table>
         <thead><tr>
           <th>Zeit</th><th class="c-dev">Gerät</th><th class="num">RSSI</th><th class="num">Winkel</th>
-          <th class="num c-grav-dev" id="thGravDev">Gravity (iSpindel)</th><th class="num" id="thGravCorr">Gravity</th><th class="num">Temp.</th><th class="num">Batterie</th>
+          <th class="num c-grav-dev" id="thGravDev">Gravity (iSpindel, roh)</th><th class="num" id="thGravCorr">Gravity</th><th class="num">Temp.</th><th class="num">Batterie</th>
           <th class="num">Intervall</th><th>Grainfather</th>
         </tr></thead>
         <tbody id="rows"></tbody>
@@ -619,6 +619,11 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
           <option value="P">als °Plato</option>
         </select>
       </div>
+      <div class="formula">
+        <label for="gravComp" class="row-label">Temperatur</label>
+        <label><input type="checkbox" id="gravComp"> Ausgleich auf 20 °C (@20 °C)</label>
+        <span class="muted" id="gravCompHint"></span>
+      </div>
       <form id="gravForm" hidden>
         <div class="formula" style="margin-top:8px">
           <input type="text" id="gravFormula" spellcheck="false" autocomplete="off" aria-label="Formel" aria-describedby="gravHelp"
@@ -633,7 +638,9 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
       <details class="calib" id="calib">
         <summary>Kalibrieren (optional)</summary>
         <p class="muted" title="Wasser = 1,000 SG bzw. 0 °P. Beim Refraktometer während der Gärung die Alkoholkorrektur beachten. Den Winkel gibt es auch per Klick auf eine Zeile der Datentabelle.">
-          Spindel in eine Flüssigkeit mit bekanntem Wert legen, Winkel und Wert eintragen – ab 3 Punkten wird eine Formel berechnet.</p>
+          Spindel in eine Flüssigkeit mit bekanntem Wert legen, Winkel und Wert eintragen – ab 3 Punkten wird eine Formel berechnet.
+          Den Wert so eintragen, wie er an der Spindel abzulesen ist; mit „letzter Winkel“ kommt auch die Temperatur von der iSpindel,
+          daraus wird der Wert @20 °C berechnet.</p>
         <div class="table-wrap" id="calTable" hidden>
           <table>
             <thead><tr><th class="num">Winkel</th><th class="num">Referenz</th><th class="opt">Notiz</th><th class="num opt">Formel ergibt</th><th class="num">Abweichung</th><th></th></tr></thead>
@@ -642,13 +649,15 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
         </div>
         <form class="batch-row" id="calAdd" style="margin-top:10px" novalidate>
           <input type="number" id="calTilt" step="0.01" min="0" max="90" placeholder="Winkel °" aria-label="Winkel" aria-describedby="calTiltErr" style="width:100px">
-          <button type="button" id="calLast" title="Winkel des letzten Empfangs">letzter Winkel</button>
+          <button type="button" id="calLast" title="Winkel und Temperatur des letzten Empfangs">letzter Winkel</button>
           <input type="number" id="calValue" step="any" min="0" placeholder="Referenz" aria-label="Referenzwert" aria-describedby="calValueErr" style="width:100px">
           <select id="calUnit" aria-label="Einheit Referenz"><option value="SG">SG</option><option value="P">°P / Brix</option></select>
+          <input type="number" id="calTemp" step="0.1" min="-10" max="100" placeholder="Temp. °C" aria-label="Temperatur der Flüssigkeit in °C" aria-describedby="calTempErr" title="Temperatur der Flüssigkeit beim Messen, kommt mit „letzter Winkel“ von der iSpindel. Leer = 20 °C" style="width:100px">
           <input type="text" id="calNote" maxlength="100" placeholder="Notiz (optional)" aria-label="Notiz">
           <button type="submit">Punkt hinzufügen</button>
           <span class="field-err" id="calTiltErr" hidden></span>
           <span class="field-err" id="calValueErr" hidden></span>
+          <span class="field-err" id="calTempErr" hidden></span>
         </form>
         <div class="batch-row">
           <select id="calDegree" aria-label="Kurvenform (Grad des Polynoms)"><option value="1">Gerade (1. Grad)</option><option value="2" selected>Kurve (2. Grad)</option><option value="3">Kurve (3. Grad)</option></select>
@@ -683,7 +692,7 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
     <div class="batch-info msg" id="batchMsg" role="status" hidden></div>
 
     <details class="tools" id="selTools">
-      <summary>Daten zuordnen oder löschen</summary>
+      <summary>Daten zuordnen, neu berechnen oder löschen</summary>
       <div class="batch-row">
         <b>Zeitraum</b>
         <label>von <input type="datetime-local" id="selFrom" step="1"></label>
@@ -705,6 +714,7 @@ details.card > summary, .calib > summary, details.tools > summary, details.more 
         <button type="submit" id="assignBtn">zuordnen</button>
         <span class="field-err" id="assignNameErr" hidden></span>
         <span id="assignHint" hidden></span>
+        <button type="button" id="recalcSel" title="Gravity der Auswahl neu berechnen: aus Winkel und Temperatur mit der aktuellen Formel bzw. aus dem Wert der iSpindel, mit dem aktuellen Temperaturausgleich; Markierungen und Korrekturwerte bleiben">Gravity neu berechnen</button>
         <button type="button" id="deleteSel" class="danger push">löschen…</button>
       </form>
       <div class="confirm" id="delConfirm" hidden>
@@ -798,6 +808,12 @@ let configLoaded = false;   // /api/config answered at least once
 // ---------- formatting & small helpers ----------
 const fmtNum = (v, d) => v == null ? "–" : Number(v).toLocaleString("de-DE", { minimumFractionDigits: d, maximumFractionDigits: d });
 const fmtUnit = (v, d, unit) => v == null ? "–" : `${fmtNum(v, d)} ${unit}`;
+// Temperature of a reading in °C (the calibration works in °C whatever the device reports); null if unknown.
+const tempCelsius = (r) => {
+  if (r?.temperature == null) return null;
+  const c = r.temp_units === "F" ? (r.temperature - 32) * 5 / 9 : r.temp_units === "K" ? r.temperature - 273.15 : r.temperature;
+  return Math.round(c * 10) / 10;
+};
 const tempUnit = (r) => r?.temp_units === "K" ? "K" : `°${r?.temp_units ?? ""}`;
 // Time only for today, else with date.
 const fmtClock = (ts) => new Date(ts * 1000).toDateString() === new Date().toDateString()
@@ -864,6 +880,9 @@ const median = (a) => {
 // unit); with the iSpindel's own value as the only source (no formula, nothing corrected in the loaded data)
 // there is just one gravity series.
 const GRAVITY_METRICS = ["gravity_corr", "gravity"];
+// Gravity is SG @20 °C while the temperature compensation is on (server setting); labels say so wherever a value shows.
+const compOn = () => state.config.temp_compensation !== false;
+const at20 = () => compOn() ? " @20 °C" : "";
 const gravUnit = () => state.config.display_unit === "P" ? { unit: "°P", digits: 1, p: true } : { unit: "SG", digits: 4, p: false };
 const fmtGrav = (sg) => sg == null ? "–" : gravUnit().p ? fmtNum(sgToPlato(sg), 1) : fmtNum(sg, 4);
 const fmtGravOther = (sg) => sg == null ? "–" : gravUnit().p ? `${fmtNum(sg, 4)} SG` : `${fmtNum(sgToPlato(sg), 1)} °P`;
@@ -875,8 +894,8 @@ function metricValue(p, k) {
 }
 function metricTitle(k, last) {
   if (k === "temperature") return `Temperatur (${tempUnit(last)})`;
-  if (k === "gravity_corr") return `Gravity (${gravUnit().unit})`;
-  if (k === "gravity") return `Gravity (iSpindel, ${gravUnit().unit})`;
+  if (k === "gravity_corr") return `Gravity${at20()} (${gravUnit().unit})`;
+  if (k === "gravity") return `Gravity (iSpindel, roh, ${gravUnit().unit})`;
   return METRICS[k].label;
 }
 const metricDigits = (k) => GRAVITY_METRICS.includes(k) ? gravUnit().digits : METRICS[k].digits;
@@ -1212,7 +1231,7 @@ function renderMeasure() {
     const r = state.readings.findLast((x) => x[f] != null);
     return r && { value: r[f], at: r.received_at, unit: r.temp_units };
   };
-  $("tGravLabel").textContent = historic() ? "Gravity am Sud-Ende" : "Gravity";
+  $("tGravLabel").textContent = (historic() ? "Gravity am Sud-Ende" : "Gravity") + at20();
   let g = pick("gravity_corr") ?? pick("gravity");
   const t = pick("temperature"), b = pick("battery");
   // Loaded rows know the flags: use their newest counted value if the device's newest value is among them.
@@ -1275,7 +1294,7 @@ function brewGravity() {
   const last = state.readings.findLast((r) => gravOf(r) != null);
   const brew = state.batches.find((b) => b.id === (batchView() ? state.view : last?.batch_id));
   if (!brew?.og) return "";
-  const corr = "temperaturkorrigiert auf 20 °C";
+  const corr = compOn() ? "@20 °C" : "ohne Temperaturausgleich";
   const tentative = brew.og_mode !== "manual" && brew.og_preliminary;
   const parts = [`<button type="button" class="link nw" data-og-edit="${brew.id}" title="Stammwürze von „${esc(brew.name)}“: ${ogHow(brew)}, ${corr} – klicken zum Ändern">` +
     `SW ${fmtOg(brew.og)}${tentative ? ' <span class="muted">vorläufig</span>' : ""}</button>`];
@@ -1925,8 +1944,9 @@ function renderGravityColumns() {
   $("metric").querySelector('[data-m="gravity"]').hidden = one;
   renderMetricButtons();
   $("rows").closest("table").classList.toggle("one-gravity", one);
-  $("thGravCorr").textContent = `Gravity (${gravUnit().unit})`;
-  $("thGravDev").textContent = `Gravity (iSpindel, ${gravUnit().unit})`;
+  $("thGravCorr").textContent = `Gravity${at20()} (${gravUnit().unit})`;
+  $("thGravDev").textContent = `Gravity (iSpindel, roh, ${gravUnit().unit})`;
+  $("metric").querySelector('[data-m="gravity_corr"]').textContent = `Gravity${at20()}`;
 }
 function rowHTML(r) {
   return `<tr class="row${ignored(r) ? " ignored" : ""}" data-id="${r.id}">` +
@@ -1953,7 +1973,7 @@ function detailHTML(r) {
   const raw = prettyJSON(r.raw), sent = prettyJSON(r.fwd_payload ?? "");
   return `<tr class="detail" id="detail-${r.id}" data-detail="${r.id}"><td colspan="10"><div class="detail-grid">` +
     `<div><b>Empfangen</b> <span class="muted">von ${esc(r.remote_addr)} auf ${esc(r.path)}</span><pre>${esc(raw)}</pre>` +
-    (r.angle != null ? `<button data-calangle="${r.angle}">Winkel ${fmtNum(r.angle, 2)}° zum Kalibrieren verwenden</button>` : "") + `</div>` +
+    (r.angle != null ? `<button data-calangle="${r.angle}" data-caltemp="${tempCelsius(r) ?? ""}">Winkel ${fmtNum(r.angle, 2)}° zum Kalibrieren verwenden</button>` : "") + `</div>` +
     `<div><b>An Grainfather</b> <span class="muted">${SENT.includes(r.fwd_status) ? "gesendet" : "wäre gesendet worden"}</span><pre>${esc(sent || "–")}</pre></div>` +
     `<div><b>Grainfather-Antwort</b> <span class="muted">${r.fwd_at ? fmtTime(r.fwd_at) : ""}</span>` +
     `<pre>${r.fwd_status === "disabled" ? "Weiterleitung deaktiviert" : r.fwd_status === "skipped" ? "Nicht gesendet – " + esc(r.fwd_response) : esc(r.fwd_response ?? "(noch keine Antwort)")}</pre></div>` +
@@ -2024,6 +2044,11 @@ function setGravMode(mode) {
 
 function renderGravity() {
   const c = state.config;
+  METRICS.gravity_corr.label = METRICS.gravity_corr.name = "Gravity" + at20();
+  $("gravComp").checked = compOn();
+  $("gravCompHint").textContent = compOn()
+    ? "Alle Werte gelten wie bei 20 °C: eine andere Gärtemperatur ändert die Gravity nicht. Gilt für Anzeige, Grainfather, SW und Alkohol."
+    : "Aus: Werte sind unkorrigiert, die Temperatur beeinflusst sie.";
   if (!gravityDirty) $("gravFormula").value = c.gravity_formula ?? "";
   $("gravUnit").value = c.grainfather_unit ?? "SG";
   setPressed("dispUnit", "u", c.display_unit ?? "SG");
@@ -2042,7 +2067,7 @@ function renderGravSummary() {
   const fwd = !c.forwarding ? "nur Logging" : !c.forward_enabled ? "pausiert"
     : c.forward_min_interval ? `max. alle ${fmtDuration(c.forward_min_interval)}` : "jede Sendung";
   $("gravSummary").textContent = `${fwd} · ${c.gravity_mode === "formula" ? "eigene Formel" : "Wert der iSpindel"} · ` +
-    `${c.grainfather_unit === "P" ? "als °Plato" : "als SG"}`;
+    `${c.grainfather_unit === "P" ? "als °Plato" : "als SG"}${at20()}`;
 }
 
 // What Grainfather gets; in formula mode a preview of the edited formula against the newest reading.
@@ -2059,25 +2084,25 @@ function updateGravityInfo(error) {
   const msg = flashing("gravInfo") ?? (unsaved && formula ? statusBadge("warn", "var(--warning-ink)", "nicht gespeichert") : null);
   const prefix = msg ? msg + " · " : "";
   if (gravMode === "device") {
-    info.innerHTML = `${prefix}Grainfather bekommt den Wert der iSpindel als ${unit}` +
-      (last?.gravity != null ? ` <span class="muted">(zuletzt ${fmtNum(last.gravity, 4)} SG)</span>` : "");
+    info.innerHTML = `${prefix}Grainfather bekommt den Wert der iSpindel als ${unit}${at20()}` +
+      (last?.gravity_corr != null ? ` <span class="muted">(zuletzt ${fmtNum(last.gravity_corr, 4)} SG${at20()}, roh ${fmtNum(last.gravity, 4)})</span>` : "");
     return;
   }
   if (!formula) {
     info.innerHTML = prefix + statusBadge("warn", "var(--warning-ink)", "Formel eingeben und speichern – bis dahin gilt der Wert der iSpindel", true);
     return;
   }
-  if (!last) { info.innerHTML = `${prefix}Grainfather bekommt die eigene Formel als ${unit}`; return; }
+  if (!last) { info.innerHTML = `${prefix}Grainfather bekommt die eigene Formel als ${unit}${at20()}`; return; }
   previewTimer = setTimeout(async () => {
     const seq = ++previewSeq;
     try {
       const res = await fetch("/api/gravity/preview", { method: "POST", headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ formula, angle: last.angle, temperature: last.temperature }), signal: withTimeout() });
+        body: JSON.stringify({ formula, angle: last.angle, temperature: last.temperature, temp_units: last.temp_units }), signal: withTimeout() });
       const data = await res.json();
       if (seq !== previewSeq) return;
       if (!res.ok) return updateGravityInfo(detailText(data, res.status, "Formel ungültig"));
-      info.innerHTML = `${prefix}Letzter Winkel ${fmtNum(last.angle, 2)}° → <b>${fmtNum(data.sg, 4)} SG</b> ` +
-        `<span class="muted">(${fmtNum(data.plato, 1)} °P · iSpindel ${fmtNum(last.gravity, 4)})</span>`;
+      info.innerHTML = `${prefix}Letzter Winkel ${fmtNum(last.angle, 2)}° → <b>${fmtNum(data.sg, 4)} SG${data.compensated ? " @20 °C" : ""}</b> ` +
+        `<span class="muted">(${fmtNum(data.plato, 1)} °P${data.compensated ? ` · Formel roh ${fmtNum(data.raw_sg, 4)}` : ""} · iSpindel roh ${fmtNum(last.gravity, 4)})</span>`;
     } catch (err) {
       console.error(err);
       if (seq === previewSeq) info.innerHTML = `${prefix}<span class="muted">Vorschau nicht verfügbar (${esc(errorText(err))})</span>`;
@@ -2094,7 +2119,7 @@ async function saveGravity() {
     return updateGravityInfo(err.message);
   }
   gravityDirty = pendingFormula = false;
-  setFlash("gravInfo", statusBadge("good", "var(--good)", "gespeichert – gilt ab dem nächsten Empfang"), () => updateGravityInfo());
+  setFlash("gravInfo", statusBadge("good", "var(--good)", "gespeichert – gilt ab dem nächsten Empfang; bisherige Daten unter „Daten zuordnen, neu berechnen oder löschen“ neu berechnen"), () => updateGravityInfo());
   renderForward();
   renderGravity();
 }
@@ -2129,7 +2154,8 @@ async function renderCalibration() {
   if (seq !== calSeq) return;
   $("calRows").innerHTML = calPoints.map((p, i) => {
     const r = calFit?.residuals[i];
-    const ref = p.unit === "P" ? `${fmtNum(p.value, 2)} °P <span class="muted">(${fmtNum(r?.sg, 4)})</span>` : fmtNum(p.value, 4);
+    const ref = (p.unit === "P" ? `${fmtNum(p.value, 2)} °P <span class="muted">(${fmtNum(r?.sg, 4)})</span>` : fmtNum(p.value, 4)) +
+      (p.temp != null ? ` <span class="muted" title="bei ${fmtNum(p.temp, 1)} °C abgelesen; auf 20 °C korrigiert">· ${fmtNum(p.temp, 1)} °C → ${r ? fmtNum(r.sg20, 4) : "–"} @20 °C</span>` : "");
     return `<tr><td class="num">${fmtNum(p.tilt, 2)}°</td><td class="num">${ref}</td><td class="opt">${esc(p.note)}</td>` +
       `<td class="num opt">${r ? fmtNum(r.fit, 4) : "–"}</td>` +
       `<td class="num">${r ? (r.delta >= 0 ? "+" : "−") + fmtNum(Math.abs(r.delta), 4) : "–"}</td>` +
@@ -2147,9 +2173,10 @@ async function renderCalibration() {
   $("calApply").disabled = !calFit;
 }
 
-function useAngleForCalibration(angle) {
+function useAngleForCalibration(angle, temp) {
   $("gravCard").open = $("calib").open = true;
   $("calTilt").value = angle;
+  $("calTemp").value = temp ?? "";
   $("calValue").focus();
   $("calib").scrollIntoView({ behavior: scrollBehavior(), block: "center" });
 }
@@ -2190,7 +2217,7 @@ async function updateSelection() {
   const scope = selectionScope();
   const seq = ++selSeq;
   selCount = selLast = null;
-  $("assignBtn").disabled = $("deleteSel").disabled = true;
+  $("assignBtn").disabled = $("deleteSel").disabled = $("recalcSel").disabled = true;
   const sel = selection();
   if (!fieldError("selTo", sel.since != null && sel.until != null && sel.until < sel.since ? "„bis“ liegt vor „von“" : "", false)) {
     $("selInfo").innerHTML = `${esc(scope.text)}: <span class="muted">Zeitraum ungültig</span>`;
@@ -2204,7 +2231,7 @@ async function updateSelection() {
     $("selInfo").innerHTML = c.count
       ? `${esc(scope.text)}: <b>${c.count.toLocaleString("de-DE")}</b> Datensätze <span class="muted">(${fmtDate(c.first)} – ${fmtDate(c.last)})</span>`
       : `${esc(scope.text)}: keine Datensätze`;
-    $("assignBtn").disabled = $("deleteSel").disabled = !c.count;
+    $("assignBtn").disabled = $("deleteSel").disabled = $("recalcSel").disabled = !c.count;
   } catch (err) {
     if (seq === selSeq) $("selInfo").innerHTML = statusBadge("bad", "var(--critical)", `Auswahl konnte nicht gezählt werden: ${err.message}`);
   }
@@ -2297,7 +2324,7 @@ function openOgEditor(id) {
     fieldError("ogValue", "", false);
     $("ogHint").textContent = mode === "manual" ? "gemessener Wert, z. B. Refraktometer oder Spindel beim Anstellen"
       : b.og_auto == null ? "noch keine Messwerte im Sud"
-      : `Median der ersten 2 h, temperaturkorrigiert auf 20 °C${b.og_preliminary ? " – vorläufig, der Sud hat noch keine 2 h Daten" : ""}`;
+      : `Median der ersten 2 h${at20()}${b.og_preliminary ? " – vorläufig, der Sud hat noch keine 2 h Daten" : ""}`;
   };
   form.addEventListener("click", (ev) => {
     const m = ev.target.closest("[data-ogmode]");
@@ -2390,7 +2417,7 @@ $("newBatchForm").addEventListener("submit", (ev) => {
   if (!fieldError("newBatchName", name ? "" : "Bitte einen Namen für den Sud eingeben")) return;
   batchAction(async () => { const d = await postJSON("/api/batches", { name, current: true }); showNewBatch(false); return d; }, "curMsg");
 });
-for (const id of ["newBatchName", "assignName", "calTilt", "calValue"]) $(id).addEventListener("input", () => fieldError(id, ""));
+for (const id of ["newBatchName", "assignName", "calTilt", "calValue", "calTemp"]) $(id).addEventListener("input", () => fieldError(id, ""));
 for (const id of ["selFrom", "selTo", "selDevice"]) $(id).addEventListener("change", updateSelection);
 $("selChart").addEventListener("click", () => {
   if (!chartGeom) return;
@@ -2418,6 +2445,14 @@ $("assignForm").addEventListener("submit", (ev) => {
     statusBadge("good", "var(--good)", `${d.moved.toLocaleString("de-DE")} Datensätze ${d.batch_id == null ? "ohne Zuordnung" : `→ „${batchName(d.batch_id)}“`}`)));
 });
 $("deleteSel").addEventListener("click", () => { if (selCount) showDeleteConfirm(); });
+$("recalcSel").addEventListener("click", (ev) => {
+  if (selCount == null || !confirmed(ev.currentTarget, `${selCount.toLocaleString("de-DE")} Datensätze neu berechnen?`)) return;
+  const sel = { ...selection(), expected_count: selCount };
+  if (sel.until == null && selLast != null) sel.until = selLast;
+  batchAction(() => postJSON("/api/selection/recalculate", sel), "assignMsg").then((d) => d ? showMsg("assignMsg",
+    statusBadge("good", "var(--good)", `Gravity von ${d.recalculated.toLocaleString("de-DE")} Datensätzen neu berechnet` +
+      (d.skipped ? `, ${d.skipped.toLocaleString("de-DE")} ohne Winkel übersprungen` : ""))) : updateSelection());
+});
 $("delCancel").addEventListener("click", () => { hideDeleteConfirm(); $("deleteSel").focus(); });
 $("delType").addEventListener("input", (ev) => {
   $("delGo").disabled = ev.target.value.replace(/[\s.]/g, "") !== String(selCount);
@@ -2650,7 +2685,7 @@ $("rowsNote").addEventListener("click", (ev) => {
 });
 $("rows").addEventListener("click", (ev) => {
   const cal = ev.target.closest("button[data-calangle]");
-  if (cal) return useAngleForCalibration(Number(cal.dataset.calangle));
+  if (cal) return useAngleForCalibration(Number(cal.dataset.calangle), cal.dataset.caltemp === "" ? null : Number(cal.dataset.caltemp));
   const box = ev.target.closest("[data-flagbox]");
   if (box && ev.target.closest("button[data-flag]")) {
     const flag = ev.target.closest("button[data-flag]").dataset.flag || null;
@@ -2704,6 +2739,7 @@ $("gfInt").addEventListener("change", (ev) => {
   else fieldError("gfInt", "ganze Sekunden von 0 bis 86 400 eingeben", false);   // change also fires on blur: don't trap focus
 });
 $("gravFormula").addEventListener("input", () => { gravityDirty = true; updateGravityInfo(); });
+$("gravComp").addEventListener("change", (ev) => configLoaded && saveSettings({ temp_compensation: ev.target.checked }, "gravInfo"));
 $("gravUnit").addEventListener("change", (ev) => configLoaded && saveSettings({ grainfather_unit: ev.target.value }, "gravInfo"));
 $("gravForm").addEventListener("submit", (ev) => { ev.preventDefault(); saveGravity(); });
 $("gravMode").addEventListener("click", (ev) => {
@@ -2726,14 +2762,16 @@ $("calAdd").addEventListener("submit", (ev) => {
   // About 1.0 with unit °P is possible (very dry beer) but usually an SG typed with the wrong unit.
   const btn = ev.submitter ?? $("calAdd").querySelector("[type=submit]");
   if (unit === "P" && value >= 0.95 && value <= 1.2 && !confirmed(btn, `${fmtNum(value, 3)} °P – nicht SG?`)) return;
-  calPoints.push({ tilt, value, unit: $("calUnit").value, note: $("calNote").value.trim() });
+  const temp = $("calTemp").value === "" ? null : Number($("calTemp").value);
+  if (!fieldError("calTemp", temp == null || (temp >= -10 && temp <= 100) ? "" : "Temperatur im Bereich −10 bis 100 °C eingeben")) return;
+  calPoints.push({ tilt, value, unit: $("calUnit").value, note: $("calNote").value.trim(), ...(temp == null ? {} : { temp }) });
   calPoints.sort((a, b) => a.tilt - b.tilt);
-  $("calTilt").value = $("calValue").value = $("calNote").value = "";
+  $("calTilt").value = $("calValue").value = $("calTemp").value = $("calNote").value = "";
   saveCalibration();
 });
 $("calLast").addEventListener("click", () => {
   const last = state.readings.findLast((r) => r.angle != null);
-  if (last) useAngleForCalibration(last.angle);
+  if (last) useAngleForCalibration(last.angle, tempCelsius(last));
 });
 $("calRows").addEventListener("click", (ev) => {
   const b = ev.target.closest("button[data-cal]"); if (!b) return;

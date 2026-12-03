@@ -5,7 +5,7 @@ import threading
 import time
 from pathlib import Path
 from statistics import median
-from typing import Any
+from typing import Any, Callable
 
 from .gravity import abv, rolling_median, temp_correct
 
@@ -110,6 +110,19 @@ class Database:
                     if column not in existing:
                         self._conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
             self._conn.execute("CREATE INDEX IF NOT EXISTS idx_readings_batch ON readings (batch_id, received_at)")
+            self._migrate_temp_compensation()
+
+    def _migrate_temp_compensation(self) -> None:
+        """Once: gravity_corr used to be uncorrected, it is SG @20 °C now (see GravityPolicy.compensate)."""
+        if self._conn.execute("SELECT 1 FROM settings WHERE key = 'temp_comp_migrated'").fetchone():
+            return
+        with self._conn:
+            rows = self._conn.execute("SELECT id, gravity_corr, temperature, temp_units FROM readings "
+                                      "WHERE gravity_corr IS NOT NULL AND temperature IS NOT NULL").fetchall()
+            self._conn.executemany("UPDATE readings SET gravity_corr = ? WHERE id = ?",
+                                   [(temp_correct(r["gravity_corr"], r["temperature"], r["temp_units"]), r["id"])
+                                    for r in rows])
+            self._conn.execute("INSERT INTO settings (key, value) VALUES ('temp_comp_migrated', '1')")
 
     def close(self) -> None:
         with self._lock:
@@ -247,6 +260,27 @@ class Database:
                                           (flag, sg if flag == "corrected" else None, i)).rowcount
                        for i, flag, sg in items)
 
+    def recalculate_gravity(self, compute: Callable[[dict], tuple[float | None, str | None]], *,
+                            since: float | None = None, until: float | None = None, device: str | None = None,
+                            view: View = VIEW_ACTIVE) -> tuple[int, int]:
+        """Set gravity_corr of the selection from angle/temperature with `compute` (GravityPolicy.compute).
+
+        Readings the formula cannot be applied to (no angle, formula error) keep their value. Flags, corrections and
+        what was forwarded stay as they are. Returns (recalculated, skipped)."""
+        where, params = self._where(since, until, device, view)
+        with self._lock, self._conn:
+            rows = self._conn.execute(f"SELECT id, angle, temperature, temp_units, gravity FROM readings {where}",
+                                      params).fetchall()
+            updates, skipped = [], 0
+            for r in rows:
+                value, note = compute(dict(r))
+                if note is None:
+                    updates.append((value, r["id"]))
+                else:
+                    skipped += 1
+            self._conn.executemany("UPDATE readings SET gravity_corr = ? WHERE id = ?", updates)
+        return len(updates), skipped
+
     def gravity_series(self, *, since: float | None = None, until: float | None = None, device: str | None = None,
                        view: View = VIEW_ACTIVE) -> list[dict]:
         """Counted gravity (see GRAVITY_SQL) of the selection, oldest first, without ignored readings."""
@@ -276,13 +310,13 @@ class Database:
             return rows
 
     def _brew_gravity(self, batch_id: int, og_mode: str, og_manual: float | None) -> dict:
-        """Gravity of a brew, temperature-corrected to 20 °C.
+        """Gravity of a brew (stored gravity is SG @20 °C already).
 
         og_auto = median of the first OG_WINDOW seconds (og_preliminary while no later reading exists),
         og = og_manual in mode 'manual', else og_auto; sg = newest value smoothed by a rolling median against
         noise spikes (None with fewer values than its window); abv = estimated alcohol (% vol) from og and sg."""
-        rows = [(ts, temp_correct(g, t, u)) for ts, g, t, u in self._conn.execute(
-            f"SELECT * FROM (SELECT received_at, {GRAVITY_SQL} AS g, temperature, temp_units FROM readings "
+        rows = [tuple(r) for r in self._conn.execute(
+            f"SELECT * FROM (SELECT received_at, {GRAVITY_SQL} AS g FROM readings "
             f"WHERE batch_id = ? AND {NOT_IGNORED}) WHERE g IS NOT NULL ORDER BY received_at",
             (batch_id,)).fetchall()]
         og_auto = preliminary = None

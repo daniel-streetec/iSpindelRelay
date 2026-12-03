@@ -126,6 +126,7 @@ class SettingsUpdate(BaseModel):
     gravity_formula: str | None = Field(default=None, max_length=MAX_FORMULA_CHARS)
     grainfather_unit: Literal["SG", "P"] | None = None
     display_unit: Literal["SG", "P"] | None = None     # dashboard only
+    temp_compensation: bool | None = None
 
 
 # Plausible reference values; outside these the value was most likely typed in the wrong unit.
@@ -145,9 +146,10 @@ def check_gravity(value: float, unit: str, what: str) -> float:
 
 class CalibrationPoint(BaseModel):
     tilt: float = Field(ge=0, le=90)
-    value: float                              # reference reading (hydrometer / refractometer)
+    value: float                              # reading as taken (hydrometer in the liquid at `temp`)
     unit: Literal["SG", "P"] = "SG"
     note: str = Field(default="", max_length=100)
+    temp: float | None = Field(default=None, ge=-10, le=100)   # °C of the liquid, from the iSpindel; None = 20 °C
 
     @model_validator(mode="after")
     def plausible_value(self) -> "CalibrationPoint":
@@ -156,6 +158,7 @@ class CalibrationPoint(BaseModel):
 
     def sg(self) -> float:
         return check_gravity(self.value, self.unit, "Referenzwert")
+
 
 
 class Calibration(BaseModel):
@@ -245,6 +248,7 @@ class FormulaPreview(BaseModel):
     formula: str = Field(max_length=MAX_FORMULA_CHARS)
     angle: float
     temperature: float | None = None
+    temp_units: str | None = None
 
 
 def parse_view(view: str) -> View:
@@ -344,13 +348,13 @@ def create_app(settings: Settings | None = None,
     async def put_settings(update: SettingsUpdate) -> JSONResponse:
         try:
             gravity.update(update.gravity_formula, update.grainfather_unit, update.gravity_mode,
-                           update.display_unit)
+                           update.display_unit, update.temp_compensation)
         except ValueError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=422)
         policy.update(update.forward_enabled, update.forward_min_interval)
         log.info("Settings changed: forwarding %s, min. interval %d s, gravity %s, formula %r, unit %s, "
-                 "display %s", "ON" if policy.enabled else "OFF", policy.min_interval, gravity.mode,
-                 gravity.formula_text, gravity.unit, gravity.display_unit)
+                 "display %s, compensation @20 °C %s", "ON" if policy.enabled else "OFF", policy.min_interval, gravity.mode,
+                 gravity.formula_text, gravity.unit, gravity.display_unit, "ON" if gravity.temp_comp else "OFF")
         current = {**policy.as_dict(), **gravity.as_dict()}
         broker.publish("settings", current)
         return JSONResponse(current)
@@ -358,10 +362,11 @@ def create_app(settings: Settings | None = None,
     @app.post("/api/gravity/preview")
     async def preview_gravity(req: FormulaPreview) -> JSONResponse:
         try:
-            sg = compile_formula(req.formula)(req.angle, req.temperature)
+            raw = compile_formula(req.formula)(req.angle, req.temperature)
         except ValueError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=422)
-        return JSONResponse({"sg": sg, "plato": sg_to_plato(sg)})
+        sg = gravity.compensate(raw, req.temperature, req.temp_units)   # what would be stored and sent
+        return JSONResponse({"sg": sg, "plato": sg_to_plato(sg), "raw_sg": raw, "compensated": sg != raw})
 
     @app.get("/api/gravity/calibration")
     async def get_calibration() -> dict:
@@ -369,19 +374,25 @@ def create_app(settings: Settings | None = None,
 
     @app.put("/api/gravity/calibration")
     async def put_calibration(req: Calibration) -> dict:
-        gravity.set_calibration([pt.model_dump() for pt in req.points])
+        gravity.set_calibration([pt.model_dump(exclude_none=True) for pt in req.points])
         return {"points": gravity.calibration}
 
+    # The reading and the iSpindel are in the same liquid at the same temperature, so the formula is fitted to the
+    # reading as it is (like everywhere else, the formula gives uncorrected values). sg20/fit20 are the same values
+    # corrected to 20 °C with the point's temperature, for display.
     @app.post("/api/gravity/fit")
     async def fit_gravity(req: FitRequest) -> JSONResponse:
-        points = [(pt.tilt, pt.sg()) for pt in req.points]
         try:
-            coefficients = fit_polynomial(points, req.degree)
+            coefficients = fit_polynomial([(pt.tilt, pt.sg()) for pt in req.points], req.degree)
         except ValueError as exc:
             return JSONResponse({"detail": str(exc)}, status_code=422)
         formula = format_polynomial(coefficients)
         fitted = compile_formula(formula)   # evaluate the rounded formula the user will actually get
-        residuals = [{"tilt": t, "sg": g, "fit": fitted(t), "delta": fitted(t) - g} for t, g in points]
+        residuals = []
+        for pt in req.points:
+            sg, fit = pt.sg(), fitted(pt.tilt)
+            residuals.append({"tilt": pt.tilt, "sg": sg, "fit": fit, "delta": fit - sg,
+                              "sg20": temp_correct(sg, pt.temp), "fit20": temp_correct(fit, pt.temp)})
         rmse = (sum(r["delta"] ** 2 for r in residuals) / len(residuals)) ** 0.5
         return JSONResponse({"formula": formula, "coefficients": coefficients, "residuals": residuals, "rmse": rmse})
 
@@ -457,17 +468,16 @@ def create_app(settings: Settings | None = None,
         log.info("Flagged %d readings (%s)", changed, ", ".join(sorted({str(i.flag) for i in req.items})))
         return {"changed": changed, **data_changed()}
 
-    # Outlier candidates (Hampel filter) in the temperature-corrected gravity of a selection. value/expected are in
-    # the stored scale (what the chart shows and a correction replaces); deviation = value - expected (SG).
+    # Outlier candidates (Hampel filter) in the gravity of a selection (stored values, SG @20 °C with the compensation
+    # on). value/expected are in the scale the chart shows and a correction replaces; deviation = value - expected (SG).
     @app.post("/api/outliers")
     async def find_outliers(sel: Selection) -> dict:
         rows = db.gravity_series(**selection_args(sel))
-        corrected = [temp_correct(r["gravity"], r["temperature"], r["temp_units"]) for r in rows]
         candidates = []
-        for i, expected_corr in hampel(corrected):
-            r, deviation = rows[i], corrected[i] - expected_corr
+        for i, expected in hampel([r["gravity"] for r in rows]):
+            r = rows[i]
             candidates.append({"id": r["id"], "received_at": r["received_at"], "value": r["gravity"],
-                               "expected": r["gravity"] - deviation, "deviation": deviation})
+                               "expected": expected, "deviation": r["gravity"] - expected})
         return {"checked": len(rows), "candidates": candidates}
 
     def selection_args(sel: Selection) -> dict:
@@ -495,17 +505,27 @@ def create_app(settings: Settings | None = None,
         log.info("Assigned %d readings to brew %s%s", moved, batch_id, " (archived)" if req.archive else "")
         return {"moved": moved, "batch_id": batch_id, **data_changed()}
 
-    @app.post("/api/selection/delete")
-    async def delete_selection(sel: DeleteRequest) -> dict:
+    def selection_args_confirmed(sel: DeleteRequest) -> dict:
         args = selection_args(sel)
         if sel.expected_count is not None:
             count = db.count_readings(**args)["count"]
             if count != sel.expected_count:
                 raise HTTPException(409, f"Die Auswahl umfasst inzwischen {count} statt {sel.expected_count} "
                                          "Datensätze – bitte erneut prüfen und bestätigen")
-        deleted = db.delete_readings(**args)
+        return args
+
+    @app.post("/api/selection/delete")
+    async def delete_selection(sel: DeleteRequest) -> dict:
+        deleted = db.delete_readings(**selection_args_confirmed(sel))
         log.info("Deleted %d readings (%s)", deleted, sel.model_dump())
         return {"deleted": deleted, **data_changed()}
+
+    # Gravity of existing readings with the current source, formula and compensation, e.g. after a new calibration.
+    @app.post("/api/selection/recalculate")
+    async def recalculate_selection(sel: DeleteRequest) -> dict:
+        done, skipped = db.recalculate_gravity(gravity.compute, **selection_args_confirmed(sel))
+        log.info("Recalculated gravity of %d readings, %d skipped (%s)", done, skipped, sel.model_dump())
+        return {"recalculated": done, "skipped": skipped, **data_changed()}
 
     @app.get("/api/batches")
     async def get_batches() -> dict:
