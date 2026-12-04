@@ -326,7 +326,8 @@ def create_app(settings: Settings | None = None,
 
     @app.get("/", include_in_schema=False)
     async def index() -> FileResponse:
-        return FileResponse(STATIC_DIR / "index.html")
+        # no-cache: the browser revalidates (ETag), so a new version shows up right after a deployment
+        return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-cache"})
 
     @app.get("/healthz", include_in_schema=False)
     async def healthz() -> dict:

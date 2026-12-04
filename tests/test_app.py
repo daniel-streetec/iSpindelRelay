@@ -30,6 +30,12 @@ def ok_handler(request):
     return httpx.Response(200, text="OK")
 
 
+def test_dashboard_is_revalidated_by_the_browser(tmp_path):
+    response = make_client(tmp_path).get("/")
+    assert response.status_code == 200
+    assert response.headers["cache-control"] == "no-cache"
+
+
 def test_extract_fields_is_case_insensitive_and_tolerant():
     fields = extract_fields({"Name": "x", "rssi": "-80", "gravity": "n/a"})
     assert fields == {"device_name": "x", "rssi": -80}
